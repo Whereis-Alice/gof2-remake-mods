@@ -1,0 +1,14 @@
+{
+  "id": "gof2_phase_cargo",
+  "name": {
+    "zh": "相位货运设备",
+    "en": "Phase Cargo Equipment"
+  },
+  "version": "2.2.0",
+  "author": "狐狸",
+  "preview": "preview.png",
+  "description": {
+    "zh": "安装「盲点」相位投送器即可在飞行或停靠时寄存货物，安装「回声」相位接收器可在停靠后取回。点击清单里的物品，右侧即显示原版属性、说明和数量设置。每批消耗 1 个能量元。\n\n两件装备都在沃尔夫-赖泽（Wolf-Reiser）星系的赛诺姆（Thynome）空间站机库商店出售。\n从卡莫出发的星门路线为 Shima（Kaamo）→ Loma（Var Destro）→ Aquila（Io Ombak）→ Wolf-Reiser（Thynome）。抵达后停靠 Thynome，在机库打开「商店」。",
+    "en": "Fit the Blind Spot Phase Transmitter to send cargo in flight or while docked. Fit the Echo Phase Receiver to retrieve cargo while docked. Open an item from the list to see its native stats, description and quantity controls beside the list. Each batch costs 1 Energy Cell.\n\nBoth devices are sold in the hangar shop at Thynome station in the Wolf-Reiser system.\nJumpgate route from Kaamo: Shima (Kaamo) → Loma (Var Destro) → Aquila (Io Ombak) → Wolf-Reiser (Thynome). Dock at Thynome and open Shop in the hangar."
+  }
+}

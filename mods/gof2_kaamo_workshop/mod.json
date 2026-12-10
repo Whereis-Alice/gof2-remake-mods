@@ -1,0 +1,14 @@
+{
+  "id": "gof2_kaamo_workshop",
+  "name": {
+    "zh": "卡莫扩展改装",
+    "en": "Kaamo Workshop Expansion"
+  },
+  "version": "1.3.0",
+  "author": "狐狸",
+  "preview": "preview.png",
+  "description": {
+    "zh": "单人战役中，卡莫的原版改装最多叠至 15 级，报价随船价和改装等级递增。俱乐部酒吧的三名专职技师可加装主武器、副武器和炮塔槽位，还会用各自种族的原版语音打招呼，完工后有专属台词。",
+    "en": "In single player, the original Kaamo upgrades stack to level 15, with prices based on the ship and upgrade level. Three specialists in the club lounge fit extra primary, secondary and turret slots, using their native lounge greetings and reporting back after the work."
+  }
+}

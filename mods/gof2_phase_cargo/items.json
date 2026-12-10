@@ -1,0 +1,40 @@
+[
+  {
+    "id": "blind_spot",
+    "base": 91,
+    "name": {
+      "zh": "「盲点」相位投送器",
+      "en": "Blind Spot Phase Transmitter"
+    },
+    "description": {
+      "zh": "这款装置利用一枚封装的虚空水晶锁定预设坐标，可将货舱内选定的物资整批送往远端仓库。几名矿工声称，仓库的收货时间偶尔比飞船的发货时间早上几秒。经销商通常建议他们先校准船钟。\n\n飞行或停靠时均可使用，每批消耗 1 个能量元。",
+      "en": "A sealed Void crystal locks this device to a set of coordinates, allowing it to send selected cargo to a remote warehouse in one transfer. Several miners claim the warehouse sometimes records delivery a few seconds before the ship records dispatch. Dealers usually suggest checking the ship's clock first.\n\nUsable in flight or while docked. Each shipment consumes 1 Energy Cell."
+    },
+    "icon": "gof2:item_085",
+    "techLevel": 8,
+    "occurrence": 9,
+    "alwaysSoldAt": 10,
+    "stock": 2,
+    "price": 120000,
+    "stats": { "cabinSize": 0 }
+  },
+  {
+    "id": "echo",
+    "base": 91,
+    "name": {
+      "zh": "「回声」相位接收器",
+      "en": "Echo Phase Receiver"
+    },
+    "description": {
+      "zh": "「回声」能读取远端仓库的库存，将选定的货物直接送入本舰货舱。接收坐标由空间站的泊位信标校准，因此只能在飞船停靠后使用。据说，最早在几个星系流通的样机都刻着同一个出厂编号。至于这个编号属于哪家工厂，二手商们各有说法。\n\n每批消耗 1 个能量元，取回数量受货舱剩余容量限制。",
+      "en": "The Echo reads the inventory of a remote warehouse and delivers selected goods directly to the ship's hold. A station's berth beacon calibrates the receiver once the ship is docked. The early units traded across several systems are said to bear the same serial number. Second-hand dealers disagree on which factory it belongs to.\n\nEach delivery consumes 1 Energy Cell and is limited by available cargo space."
+    },
+    "icon": "gof2:item_219",
+    "techLevel": 8,
+    "occurrence": 9,
+    "alwaysSoldAt": 10,
+    "stock": 2,
+    "price": 90000,
+    "stats": { "cabinSize": 0 }
+  }
+]

@@ -1,2 +1,21 @@
-# gof2-remake-mods
-卡莫扩展改装和相位货运设备 · Galaxy on Fire 2 Unity Remake mods by 狐狸
+# 浴火银河 2 重制版模组
+
+狐狸制作的两款《浴火银河 2》重制版模组，适用 Windows 版 GoF2 Remake 2026.12.02 单人战役。两款可独立启用。[重制版项目](https://github.com/JoppieToppie/Galaxy-on-Fire-2-Unity-Remake)
+
+| 模组 | 版本 | 功能 | 下载与说明 |
+| --- | --- | --- | --- |
+| 卡莫扩展改装 | 1.3.0 | 在卡莫酒吧找三名技师加装主武器、副武器和炮塔槽。原版的四项卡莫改装最多叠至 15 级。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.0.0/gof2_kaamo_workshop.zip) · [使用说明](mods/gof2_kaamo_workshop/README.md) |
+| 相位货运设备 | 2.2.0 | 飞行中或停靠时可寄存货物，停靠后可取回。点物品就能在转运界面查看原版属性和说明。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.0.0/gof2_phase_cargo.zip) · [使用说明](mods/gof2_phase_cargo/README.md) |
+
+## 安装
+
+1. 下载所需的 ZIP，保留压缩格式，放进游戏目录的 `Mods` 文件夹。
+2. 在主菜单打开「附加内容 → 模组 → 模组浏览器」，启用对应模组并确认「模组脚本」。
+3. 读入单人战役存档。覆盖旧版后，若提示脚本已更改，在模组浏览器关闭再启用并重新确认。
+
+## 游戏内入口
+
+- **卡莫扩展改装**。购买卡莫俱乐部并推进到原版技师出现后，到酒吧找凯拉·温、鲁克特或萨里克·纳尔。每次加一个槽，主武器和副武器各最多加四个，炮塔最多加三个。
+- **相位货运设备**。购买卡莫俱乐部后，可前往沃尔夫-赖泽星系的赛诺姆（Thynome），在机库商店购买「盲点」和「回声」。停靠时用机库底部的设备图标，飞行中从「行动」菜单选择「盲点」。每批转运成功后消耗一个能量元。
+
+模组作者为狐狸。封面中的游戏画面和物品图标来自《浴火银河 2》及重制版。

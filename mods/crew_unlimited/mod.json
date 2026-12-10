@@ -5,12 +5,12 @@
     "zh": "无限机组",
     "de": "Unbegrenzte Crew"
   },
-  "version": "2.1.1",
+  "version": "2.1.2",
   "author": "script & 狐狸",
   "description": {
-    "zh": "长期船员名册无人数上限。自动编队按剩余已付飞行时间派出最多三人，手动编队可指定任意数量的就绪船员出战。选中船员，可在有舰船在售的空间站为其购舰，在卡莫为其调配库存舰船和仓库装备。适用于启用了机组规则的单人存档。",
-    "en": "Hire as many permanent crew pilots as you like at the bar. The automatic wing picks up to three pilots by remaining paid flight time. Manually deploy any number of ready pilots. Buy a ship for the selected pilot at a station with a dealer, or outfit them from your ship and equipment stock at Kaamo. Requires the Crew rule in a single-player save.",
-    "de": "Heuere beliebig viele Piloten in der Bar an. Die automatische Staffel wählt bis zu drei Piloten nach bezahlter Flugzeit. In der manuellen Aufstellung können beliebig viele einsatzbereite Piloten mitfliegen. Kaufe Schiffe für deine Crew oder rüste sie aus dem Kaamo-Lager aus. Benötigt die Crew-Regel im Einzelspieler."
+    "zh": "长期船员名册无人数上限。自动编队按剩余已付飞行时间派出最多三人，手动编队可指定任意数量的就绪船员出战。选中船员，可在有舰船在售的空间站为其购舰，在卡莫为其调配库存舰船和装备，换舰时可出售旧舰并将可拆装备入库。适用于启用了机组规则的单人存档。",
+    "en": "Hire as many permanent crew pilots as you like at the bar. The automatic wing picks up to three pilots by remaining paid flight time. Manually deploy any number of ready pilots. Buy a ship for the selected pilot at a station with a dealer, or outfit them from your ship and equipment stock at Kaamo. When using a stored ship, you can sell the outgoing hull and move its removable equipment to the warehouse. Requires the Crew rule in a single-player save.",
+    "de": "Heuere beliebig viele Piloten in der Bar an. Die automatische Staffel wählt bis zu drei Piloten nach bezahlter Flugzeit. In der manuellen Aufstellung können beliebig viele einsatzbereite Piloten mitfliegen. Kaufe Schiffe für deine Crew oder rüste sie aus dem Kaamo-Lager aus. Beim Wechsel kannst du das alte Schiff verkaufen und seine Ausrüstung einlagern. Benötigt die Crew-Regel im Einzelspieler."
   },
   "preview": "preview.png"
 }

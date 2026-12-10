@@ -4,11 +4,11 @@
 
 | 模组 | 版本 | 功能 | 下载与说明 |
 | --- | --- | --- | --- |
-| GoF2 Re 卡莫扩展改装 1.3.1 | 1.3.1 | 在卡莫酒吧找三名技师加装主武器、副武器和炮塔槽。原版的四项卡莫改装最多叠至 15 级。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.0/gof2_kaamo_workshop.zip) · [使用说明](mods/gof2_kaamo_workshop/README.md) |
-| GoF2 Re 相位货运设备 2.2.1 | 2.2.1 | 飞行中或停靠时可寄存货物，停靠后可取回。点物品就能在转运界面查看原版属性和说明。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.0/gof2_phase_cargo.zip) · [使用说明](mods/gof2_phase_cargo/README.md) |
-| GoF2 Re 无限机组 2.1.5 | 2.1.5 | 长期船员与手动出战名额均不限人数。卡莫为船员换舰时可保留旧舰，或出售舰体并保留装备。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.0/crew_unlimited.zip) · [使用说明](mods/crew_unlimited/README.md) |
-| GoF2 Re 远程运输服务 1.0.3 | 1.0.3 | 用卡莫 VIP 卡开通，停靠后可通过透明图标寄存及取回，飞行中可寄存。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.0/gof2_remote_transport.zip) · [使用说明](mods/gof2_remote_transport/README.md) |
-| GoF2 Re 船员招募与救援 1.0.4 | 1.0.4 | 指定酒吧设长期船员招募处，船员弹射获救后可付费整备原舰与配装。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.0/gof2_crew_services.zip) · [使用说明](mods/gof2_crew_services/README.md) |
+| GoF2 Re 卡莫扩展改装 | 1.3.1 | 在卡莫酒吧找三名技师加装主武器、副武器和炮塔槽。原版的四项卡莫改装最多叠至 15 级。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.1/GoF2.Re.1.3.1.zip) · [使用说明](mods/gof2_kaamo_workshop/README.md) |
+| GoF2 Re 相位货运设备 | 2.2.1 | 飞行中或停靠时可寄存货物，停靠后可取回。点物品就能在转运界面查看原版属性和说明。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.1/GoF2.Re.2.2.1.zip) · [使用说明](mods/gof2_phase_cargo/README.md) |
+| GoF2 Re 无限机组 | 2.1.5 | 长期船员与手动出战名额均不限人数。卡莫为船员换舰时可保留旧舰，或出售舰体并保留装备。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.1/GoF2.Re.2.1.5.zip) · [使用说明](mods/crew_unlimited/README.md) |
+| GoF2 Re 远程运输服务 | 1.0.3 | 用卡莫 VIP 卡开通，停靠后可通过透明图标寄存及取回，飞行中可寄存。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.1/GoF2.Re.1.0.3.zip) · [使用说明](mods/gof2_remote_transport/README.md) |
+| GoF2 Re 船员招募与救援 | 1.0.4 | 指定酒吧设长期船员招募处，船员弹射获救后可付费整备原舰与配装。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.1/GoF2.Re.1.0.4.zip) · [使用说明](mods/gof2_crew_services/README.md) |
 
 相位货运设备和远程运输服务二选一。两款共用卡莫仓库，请只启用其中一款，避免机库入口重复。
 
@@ -20,11 +20,11 @@
 
 ## 游戏内入口
 
-- **GoF2 Re 卡莫扩展改装 1.3.1**。购买卡莫俱乐部并推进到原版技师出现后，到酒吧找凯拉·温、鲁克特或萨里克·纳尔。每次加一个槽，主武器和副武器各最多加四个，炮塔最多加三个。
-- **GoF2 Re 相位货运设备 2.2.1**。购买卡莫俱乐部后，可前往沃尔夫-赖泽星系的赛诺姆（Thynome），在机库商店购买「盲点」和「回声」。停靠时用机库底部的设备图标，飞行中从「行动」菜单选择「盲点」。每批转运成功后消耗一个能量元。
+- **GoF2 Re 卡莫扩展改装**。购买卡莫俱乐部并推进到原版技师出现后，到酒吧找凯拉·温、鲁克特或萨里克·纳尔。每次加一个槽，主武器和副武器各最多加四个，炮塔最多加三个。
+- **GoF2 Re 相位货运设备**。购买卡莫俱乐部后，可前往沃尔夫-赖泽星系的赛诺姆（Thynome），在机库商店购买「盲点」和「回声」。停靠时用机库底部的设备图标，飞行中从「行动」菜单选择「盲点」。每批转运成功后消耗一个能量元。
 
-- **GoF2 Re 无限机组 2.1.5**。在酒吧招募船员，通过「机组」设定名单、购舰或使用卡莫库存。
-- **GoF2 Re 远程运输服务 1.0.3**。持卡莫 VIP 卡，可在机库底部用箭头图标寄存或取回，在飞行中的「行动」菜单寄存。
-- **GoF2 Re 船员招募与救援 1.0.4**。到指定空间站的酒吧点击「招募」。弹射的飞行员在下一次停靠后可从「机组」页整备。
+- **GoF2 Re 无限机组**。在酒吧招募船员，通过「机组」设定名单、购舰或使用卡莫库存。
+- **GoF2 Re 远程运输服务**。持卡莫 VIP 卡，可在机库底部用箭头图标寄存或取回，在飞行中的「行动」菜单寄存。
+- **GoF2 Re 船员招募与救援**。到指定空间站的酒吧点击「招募」。弹射的飞行员在下一次停靠后可从「机组」页整备。
 
 卡莫扩展改装、相位货运设备、远程运输服务和船员招募与救援作者为狐狸。无限机组原作者为 script，现署名 script & 狐狸。封面中的游戏画面和物品图标来自《浴火银河 2》及重制版。

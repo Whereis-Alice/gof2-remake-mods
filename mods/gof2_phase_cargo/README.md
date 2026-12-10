@@ -1,11 +1,11 @@
-# GoF2 Re 相位货运设备 2.2.1
+# GoF2 Re 相位货运设备
 
 适配 Windows 版 GoF2 Remake 2026.12.02 单人战役。远端仓库使用游戏原有的卡莫俱乐部仓库。购买俱乐部后才可使用设备，转运的货物会随正常存档保存。
 
 ## 启用和购买
 
-1. 将 `gof2_phase_cargo.zip` 放入游戏的 `Mods` 目录，保留 ZIP 格式。
-2. 在主菜单「附加内容 → 模组 → 模组浏览器」启用「GoF2 Re 相位货运设备 2.2.1」，按游戏提示允许模组脚本。
+1. 将 `GoF2 Re 相位货运设备 2.2.1.zip` 放入游戏的 `Mods` 目录，保留 ZIP 格式。
+2. 在主菜单「附加内容 → 模组 → 模组浏览器」启用「GoF2 Re 相位货运设备」，按游戏提示允许模组脚本。
 3. 前往沃尔夫-赖泽星系的赛诺姆（Thynome），在机库商店购买「盲点」相位投送器和「回声」相位接收器。其他高科技空间站也可能随机上架。两件设备各占一个通用装备槽，可以同时装在一艘船上。
 
 从卡莫出发的星门路线为 **Shima（Kaamo）→ Loma（Var Destro）→ Aquila（Io Ombak）→ Wolf-Reiser（Thynome）**。抵达后停靠 Thynome，在机库打开「商店」。英文版的两件装备叫 **Blind Spot Phase Transmitter** 和 **Echo Phase Receiver**。

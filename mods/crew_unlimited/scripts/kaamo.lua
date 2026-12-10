@@ -299,6 +299,9 @@ local function remove_action()
     if not button.resourcesReleased and button.parent and not button.parent.resourcesReleased then
         button:RemoveFromHierarchy()
     end
+    if previous.hid_price and not previous.price.resourcesReleased then
+        previous.price:RemoveFromClassList("trade-box--hidden")
+    end
 end
 
 game.patch(hangar_type, "StockOf", function(original, hangar, item)
@@ -329,13 +332,16 @@ game.patch(window_type, "ShowDetails", function(original, window)
     local item = not read.ambiguous and read.item
     local data = item and db:Item(item)
     local trade = game.field(window, "tradeBox")
-    local parent = trade and trade.parent
+    local price = game.field(window, "tradePrice")
+    local center = price and not price.resourcesReleased and price.parent
     if not data or data.TypeId > 3 or not hangar_api.IsSaleable(item)
-        or not parent or trade:ClassListContains("trade-box--hidden") then return end
+        or not trade or trade.resourcesReleased or trade:ClassListContains("trade-box--hidden")
+        or not center or center.resourcesReleased or center.parent ~= trade or price.text ~= "" then return end
 
-    local current = { window = window }
+    local current = { window = window, price = price, hid_price = not price:ClassListContains("trade-box--hidden") }
     local button = button_type.__new(function()
-        if action ~= current or current.button.resourcesReleased then return end
+        if action ~= current or current.button.resourcesReleased or current.button.parent ~= center
+            or center.resourcesReleased or center.parent ~= trade then return end
         if game.field(window, "tab") ~= tab.Shop then return end
         local pilot, _, live_hangar = crew_hangar(window)
         local menu = game.field(window, "menu")
@@ -351,15 +357,18 @@ game.patch(window_type, "ShowDetails", function(original, window)
         menu:ShowToast(message, false)
     end)
     button.name = "unlimited-crew-mount-from-kaamo"
-    button.text = text("从仓库装配", "Fit from storage")
+    button.text = text("装配", "Fit")
+    button.tooltip = text("从卡莫仓库直接装到当前船员的飞船上", "Fit from Kaamo storage to this crew pilot's ship")
     -- The hangar polls Enter / A for its separate stock-transfer action.
     button.focusable = false
-    button:AddToClassList("station-button")
+    button:AddToClassList("trade-arrow")
+    button:AddToClassList("trade-arrow-label")
     button:AddToClassList("gof-semibold")
-    game.style(button, { marginTop = 6, minHeight = 40 })
-    parent:Insert(parent:IndexOf(trade) + 1, button)
+    -- The center column already separates the two transfer controls.
+    center:Insert(center:IndexOf(price), button)
     current.button = button
     action = current
+    if current.hid_price then price:AddToClassList("trade-box--hidden") end
 end)
 
 game.patch(window_type, "Close", function(original, window)

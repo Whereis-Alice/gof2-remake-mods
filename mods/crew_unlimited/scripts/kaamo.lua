@@ -3,6 +3,7 @@ local crew = game.type("GoF2Remake.Data.Crew")
 local club = game.type("GoF2Remake.Data.KaamoClub")
 local net = game.type("GoF2Remake.Data.NetSession")
 local localization = game.type("GoF2Remake.Data.Localization")
+local mod_content = game.type("GoF2Remake.Modding.ModContent")
 local hangar_type = "GoF2Remake.Data.Hangar"
 local window_type = "GoF2Remake.UI.HangarWindow"
 local hangar_api = game.type(hangar_type)
@@ -45,17 +46,38 @@ UnlimitedCrewKaamo = {
     openStore = function(screen, member) return open_tab(screen, member, tab.Shop) end
 }
 
-local function store_context(window)
-    local member = window.IsOpen and window.EquippingMember
-    if not member or member ~= crew.EditingMember or crew.CargoPartner or not crew.Enabled
-        or not session.CrewMembers:Contains(member) or game.field(window, "tab") ~= tab.Shop then return end
+local function crew_hangar(window)
+    local member = window and window.IsOpen and window.EquippingMember
+    if not member or member.id <= 0 or member ~= crew.EditingMember or crew.CargoPartner or not crew.Enabled
+        or not session.CrewMembers:Contains(member) then return end
     local level = game.field(window, "level")
     if not at_kaamo(level) then return end
     local hangar = game.field(window, "hangar")
     local stock = hangar and hangar.Stock
     if not stock or hangar.Station ~= club.Station or hangar.TransferTo or stock.items ~= session.KaamoItems then return end
-    return member, level.Database, hangar
+    return member, level, hangar
 end
+
+game.patch(hangar_type, "CanUseStored", function(original, hangar, index)
+    local verdict = original(hangar, index)
+    if verdict ~= result.AlreadyStored or not crew.Editing or net.Active then return verdict end
+    local menu = game.findOne("GoF2Remake.UI.StationMenu")
+    local window = menu and game.field(menu, "hangarWindow")
+    local member, level, active_hangar = crew_hangar(window)
+    if not member or active_hangar ~= hangar or level ~= game.station() or club.Ships ~= session.KaamoShips then return verdict end
+    local shown = game.field(window, "tab")
+    if shown ~= tab.Ships and (shown ~= tab.Shop or window.VipTools) then return verdict end
+
+    local stored = game.get(session.KaamoShips, index)
+    local db = level.Database
+    local old = session.ShipIndex
+    if not stored or stored.ship == old or not db:Ship(stored.ship) or not db:Ship(old)
+        or mod_content.IsMissingShip(stored.ship) or mod_content.IsMissingShip(old) then return verdict end
+
+    -- UseStored replaces the selected row. A second hull of the old
+    -- type can occupy that row without touching its existing namesake.
+    return result.Ok
+end, "int")
 
 local function warehouse_row(warehouse, item)
     for index = 0, warehouse.Count - 1 do
@@ -145,8 +167,10 @@ end, "int")
 
 game.patch(window_type, "ShowDetails", function(original, window)
     remove_action()
-    local member, db, hangar = store_context(window)
+    if game.field(window, "tab") ~= tab.Shop then return original(window) end
+    local member, level, hangar = crew_hangar(window)
     if not hangar then return original(window) end
+    local db = level.Database
 
     local previous = inspected
     local read = { hangar = hangar }
@@ -165,7 +189,8 @@ game.patch(window_type, "ShowDetails", function(original, window)
     local current = { window = window }
     local button = button_type.__new(function()
         if action ~= current or current.button.resourcesReleased then return end
-        local pilot, _, live_hangar = store_context(window)
+        if game.field(window, "tab") ~= tab.Shop then return end
+        local pilot, _, live_hangar = crew_hangar(window)
         local menu = game.field(window, "menu")
         if pilot ~= member or live_hangar ~= hangar or not menu or menu.IsDialogOpen then return end
         menu:PlayRelease()

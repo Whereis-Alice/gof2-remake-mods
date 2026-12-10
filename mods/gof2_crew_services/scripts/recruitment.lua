@@ -21,6 +21,8 @@ local time = game.type("UnityEngine.Time")
 
 local lounge = "GoF2Remake.UI.LoungePanel"
 local station_menu = "GoF2Remake.UI.StationMenu"
+-- Keep the native text and amber focus rail over a softer, translucent blue fill.
+local button_background = "#234c6666"
 local rotation = 30 * 60
 -- Thynome, Io Ombak and Var Destro have regular recruiting posts.
 -- The owner's lounge at Kaamo attracts pilots from several fleets.
@@ -192,7 +194,7 @@ local function add_button(view, parent, caption, action)
     node.text = caption
     node:AddToClassList("station-button")
     node:AddToClassList("gof-semibold")
-    game.style(node, { minHeight = 44, marginTop = 7, whiteSpace = "Normal" })
+    game.style(node, { minHeight = 44, marginTop = 7, whiteSpace = "Normal", backgroundColor = button_background })
     view.buttons[index], view.actions[index] = node, action
     parent:Add(node)
     return node
@@ -252,7 +254,8 @@ local function sync_entry(panel)
     button.focusable = false
     button:AddToClassList("station-button")
     button:AddToClassList("gof-semibold")
-    game.style(button, { position = "Absolute", left = 260, bottom = 40, width = 210, height = 56 })
+    game.style(button, { position = "Absolute", left = 260, bottom = 40, width = 210, height = 56,
+        backgroundColor = button_background })
     root:Add(button)
     source.button = button
     entry_button = source

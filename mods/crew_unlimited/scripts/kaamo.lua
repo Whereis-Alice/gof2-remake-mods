@@ -364,6 +364,8 @@ game.patch(window_type, "ShowDetails", function(original, window)
     button:AddToClassList("trade-arrow")
     button:AddToClassList("trade-arrow-label")
     button:AddToClassList("gof-semibold")
+    -- Native trade arrows center a child label. This button draws its own text.
+    game.style(button, { unityTextAlign = "MiddleCenter" })
     -- The center column already separates the two transfer controls.
     center:Insert(center:IndexOf(price), button)
     current.button = button

@@ -1,0 +1,13 @@
+{
+  "id": "gof2_crew_services",
+  "name": {
+    "zh": "船员招募与救援",
+    "en": "Crew Recruitment and Rescue"
+  },
+  "version": "1.0.0",
+  "author": "狐狸",
+  "description": {
+    "zh": "在指定空间站的酒吧查看长期船员候选并签约。船员的舰船被击毁时可弹射，下一次停靠后等待整备。支付整备费可恢复原舰、升级和配装，船员保留经验、技能与合约。适用于开启机组规则的单人存档，可与无限机组一起使用。",
+    "en": "Visit recruitment boards in selected space lounges to hire permanent pilots. Pilots eject when their ships are destroyed and are ready for refit after the next docking. Pay for a refit to recover their original ship, upgrades and loadout while retaining their experience, skills and contract. Requires the Crew rule in a solo save and works alongside Unlimited Crew."
+  }
+}

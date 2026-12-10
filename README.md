@@ -8,6 +8,7 @@
 | 相位货运设备 | 2.2.0 | 飞行中或停靠时可寄存货物，停靠后可取回。点物品就能在转运界面查看原版属性和说明。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.0.0/gof2_phase_cargo.zip) · [使用说明](mods/gof2_phase_cargo/README.md) |
 | 无限机组 | 2.0.1 | 长期船员可继续招募，手动指定最多六人出战，可为船员购舰和配装。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.1.0/crew_unlimited.zip) · [使用说明](mods/crew_unlimited/README.md) |
 | 远程运输服务 | 1.0.2 | 用卡莫 VIP 卡开通，停靠后可通过透明图标寄存及取回，飞行中可寄存。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.1.0/gof2_remote_transport.zip) · [使用说明](mods/gof2_remote_transport/README.md) |
+| 船员招募与救援 | 1.0.0 | 指定酒吧设长期船员招募处，船员弹射获救后可付费整备原舰和配装。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.2.0/gof2_crew_services.zip) · [使用说明](mods/gof2_crew_services/README.md) |
 
 ## 安装
 
@@ -22,5 +23,6 @@
 
 - **无限机组**。在酒吧招募船员，通过「机组」设定名单、购舰或使用卡莫库存。
 - **远程运输服务**。持卡莫 VIP 卡，可在机库底部用箭头图标寄存或取回，在飞行中的「行动」菜单寄存。
+- **船员招募与救援**。到指定空间站的酒吧打开「船员招募」。弹射的飞行员在下一次停靠后可从「机组」页整备。
 
-卡莫扩展改装、相位货运设备和远程运输服务作者为狐狸。无限机组沿用原模组作者 script 的署名。封面中的游戏画面和物品图标来自《浴火银河 2》及重制版。
+卡莫扩展改装、相位货运设备、远程运输服务和船员招募与救援作者为狐狸。无限机组沿用原模组作者 script 的署名。封面中的游戏画面和物品图标来自《浴火银河 2》及重制版。

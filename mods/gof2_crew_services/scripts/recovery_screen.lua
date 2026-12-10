@@ -1,0 +1,218 @@
+local Button = game.type("UnityEngine.UIElements.Button")
+local Crew = game.type("GoF2Remake.Data.Crew")
+local GameNames = game.type("GoF2Remake.Data.GameNames")
+local Localization = game.type("GoF2Remake.Data.Localization")
+local NetSession = game.type("GoF2Remake.Data.NetSession")
+local Session = game.type("GoF2Remake.Data.Session")
+local screenType = "GoF2Remake.UI.CrewScreen"
+
+local current
+
+local function text(zh, en)
+    return Localization.Language:sub(1, 2) == "zh" and zh or en
+end
+
+local function available()
+    return CrewRecovery and Crew.Enabled and not NetSession.Active and not NetSession.SessionGame
+end
+
+local function status(member)
+    return member and available() and CrewRecovery.status(member)
+end
+
+local function statusText(state)
+    if state == "missing" then return text("待救援", "Awaiting rescue") end
+    return text("待整备", "Awaiting refit")
+end
+
+local function display(element, visible)
+    game.style(element, { display = visible and "flex" or "none" })
+end
+
+local function updateLabel(labels, label, value)
+    labels[#labels + 1] = { label = label, original = label.text }
+    label.text = value
+end
+
+local function restoreLabels(labels)
+    for _, item in ipairs(labels) do item.label.text = item.original end
+end
+
+local function restoreCard(view)
+    restoreLabels(view.cardLabels)
+    view.cardLabels = {}
+    for button, enabled in pairs(view.nativeButtons) do
+        display(button, true)
+        button:SetEnabled(enabled)
+    end
+    view.nativeButtons = {}
+    view.repair:SetEnabled(false)
+    display(view.repair, false)
+end
+
+local function detach()
+    local view = current
+    current = nil
+    if not view then return end
+    restoreCard(view)
+    restoreLabels(view.rowLabels)
+    view.repair:RemoveFromHierarchy()
+end
+
+local function canAct(view)
+    return current == view and view.screen.IsOpen and available()
+        and not view.menu.IsDialogOpen and not game.field(view.menu, "SystemMenuOpen")
+end
+
+local function refresh(view)
+    view.screen:RefreshTexts()
+    local row = game.field(view.screen, "picked")
+    local rows = game.field(view.screen, "rows")
+    for i = 0, rows.Count - 1 do
+        local button = game.get(rows, i)
+        if button.userData == row then
+            view.menu:Focus(button)
+            return
+        end
+    end
+end
+
+local function requestRefit(view)
+    if not canAct(view) then return end
+    local member = game.field(view.screen, "Picked")
+    if not member then return end
+    local quote, reason = CrewRecovery.quote(member)
+    view.menu:PlayRelease()
+    if not quote then
+        if reason then view.menu:ShowToast(reason, false) end
+        refresh(view)
+        return
+    end
+
+    local message = string.format(text("请本站机库为 %s 整备舰船，恢复原舰与配装？费用 %s。",
+        "Have this hangar refit %s's original ship and loadout? Cost: %s."), member.name, GameNames.Credits(quote.price))
+    view.menu:ShowDialog(message, function()
+        if not canAct(view) or game.field(view.screen, "Picked") ~= member then return end
+        -- EndEdit writes the preview ship back to the pilot before the refit changes their loadout.
+        if Crew.EditingMember == member then game.call(view.screen, "EndPreview") end
+        local ok, notice = CrewRecovery.repair(member, quote)
+        if ok then view.menu:RefreshCredits() end
+        if notice then view.menu:ShowToast(notice, false) end
+        refresh(view)
+    end, false)
+end
+
+local function bind(screen)
+    if current and current.screen == screen then return current end
+    detach()
+    local view = { screen = screen, menu = game.field(screen, "menu"), cardLabels = {}, rowLabels = {}, nativeButtons = {} }
+    view.repair = Button.__new(function() requestRefit(view) end)
+    view.repair:AddToClassList("crew-action")
+    view.repair:AddToClassList("crew-action--equip")
+    view.repair:AddToClassList("gof-semibold")
+    restoreCard(view)
+    game.field(screen, "actions"):Add(view.repair)
+    current = view
+    return view
+end
+
+local function showContract(view, member)
+    local stats = game.field(view.screen, "stats")
+    local contract = Localization.Extra("crewContract", "Paid time")
+    for i = 0, stats.childCount - 1 do
+        local row = stats:ElementAt(i)
+        if row.childCount == 2 and row:ElementAt(0).text == contract then
+            updateLabel(view.cardLabels, row:ElementAt(1), Crew.Duration(member.paidMs))
+            return
+        end
+    end
+end
+
+local function showRecovery(view, member, state)
+    local sub = game.field(view.screen, "cardSub")
+    updateLabel(view.cardLabels, sub, sub.text .. "  ·  " .. statusText(state))
+    showContract(view, member)
+    for _, key in ipairs({ "equip", "hold", "swap" }) do
+        local button = game.field(view.screen, key)
+        view.nativeButtons[button] = button.enabledSelf
+        button:SetEnabled(false)
+        display(button, false)
+    end
+
+    local help, quote, reason
+    if state == "missing" then
+        help = text("弹射信标仍在发报。下一次停靠时，救援队会接回飞行员。",
+            "The escape beacon is transmitting. The rescue crew will pick up the pilot on your next docking.")
+    else
+        quote, reason = CrewRecovery.quote(member)
+        help = reason or text("飞行员已经归队。机库可整备原舰并恢复原配装。",
+            "The pilot is back aboard. The hangar can refit their original ship and restore its loadout.")
+    end
+    updateLabel(view.cardLabels, game.field(view.screen, "cardHelp"), help)
+    if quote then
+        view.repair.text = string.format(text("整备舰船  ·  %s", "Refit ship  ·  %s"), GameNames.Credits(quote.price))
+        view.repair:EnableInClassList("crew-action--expensive", quote.price > Session.Credits)
+        view.repair:SetEnabled(true)
+        display(view.repair, true)
+    end
+end
+
+game.patch(screenType, "Build", function(original, screen)
+    if available() then
+        local view = bind(screen)
+        restoreLabels(view.rowLabels)
+        view.rowLabels = {}
+    elseif current and current.screen == screen then
+        detach()
+    end
+    return original(screen)
+end)
+
+game.patch(screenType, "AddRow", function(original, screen, index)
+    original(screen, index)
+    local view = current
+    if not view or view.screen ~= screen or index < 0 then return end
+    local state = status(game.get(Session.CrewMembers, index))
+    if not state then return end
+    local rows = game.field(screen, "rows")
+    updateLabel(view.rowLabels, game.get(rows, rows.Count - 1):ElementAt(2), statusText(state))
+end)
+
+game.patch(screenType, "Preview", function(original, screen, member, ship)
+    if status(member) then return game.call(screen, "EndPreview") end
+    return original(screen, member, ship)
+end)
+
+game.patch(screenType, "Pick", function(original, screen, index, sound)
+    local view = current
+    if view and view.screen == screen then restoreCard(view) end
+    original(screen, index, sound)
+    if not view or view.screen ~= screen then return end
+    local member = game.field(screen, "Picked")
+    local state = status(member)
+    if state then showRecovery(view, member, state) end
+end)
+
+for _, method in ipairs({ "Equip", "Hold", "Swap" }) do
+    game.patch(screenType, method, function(original, screen)
+        if not status(game.field(screen, "Picked")) then return original(screen) end
+    end)
+end
+
+game.patch(screenType, "NavItems", function(original, screen)
+    local items = original(screen)
+    local view = current
+    if not view or view.screen ~= screen or not screen.IsOpen or not view.repair.enabledSelf then return items end
+    local back = game.field(screen, "back")
+    for i, item in ipairs(items) do
+        if item == back then
+            table.insert(items, i, view.repair)
+            break
+        end
+    end
+    return items
+end)
+
+game.on("scene", detach)
+game.on("gameLoaded", detach)
+game.on("stop", detach)

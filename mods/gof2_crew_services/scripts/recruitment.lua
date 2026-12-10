@@ -21,8 +21,6 @@ local time = game.type("UnityEngine.Time")
 
 local lounge = "GoF2Remake.UI.LoungePanel"
 local station_menu = "GoF2Remake.UI.StationMenu"
--- Keep the native text and amber focus rail over a softer, translucent blue fill.
-local button_background = "#234c6666"
 local rotation = 30 * 60
 -- Thynome, Io Ombak and Var Destro have regular recruiting posts.
 -- The owner's lounge at Kaamo attracts pilots from several fleets.
@@ -36,7 +34,7 @@ local function attached(node, parent)
 end
 
 local function current_source(source)
-    return source == entry_button and attached(source.button, source.root)
+    return source == entry_button and not source.root.resourcesReleased and attached(source.button, source.parent)
         and game.field(source.menu, "root") == source.root
 end
 
@@ -133,7 +131,7 @@ local function remove_entry()
     -- Scene notifications can arrive after PanelRenderer has already released the tree.
     entry_button = nil
     close_board()
-    if source and attached(source.button, source.root) then source.button:RemoveFromHierarchy() end
+    if source and attached(source.button, source.parent) then source.button:RemoveFromHierarchy() end
 end
 
 local function inspect_candidate(view, index)
@@ -194,7 +192,7 @@ local function add_button(view, parent, caption, action)
     node.text = caption
     node:AddToClassList("station-button")
     node:AddToClassList("gof-semibold")
-    game.style(node, { minHeight = 44, marginTop = 7, whiteSpace = "Normal", backgroundColor = button_background })
+    game.style(node, { minHeight = 44, marginTop = 7, whiteSpace = "Normal" })
     view.buttons[index], view.actions[index] = node, action
     parent:Add(node)
     return node
@@ -242,21 +240,22 @@ local function sync_entry(panel)
     if not root or root.resourcesReleased or not menu or game.field(menu, "root") ~= root then return end
     remove_entry()
     if not recruiting_station(panel) then return end
-    local source = { panel = panel, root = root, menu = menu }
+    local parent = game.field(menu, "safeArea") or root
+    if parent.resourcesReleased then return end
+    local source = { panel = panel, root = root, menu = menu, parent = parent }
     local button = button_type.__new(function()
         if not current_source(source) then return end
         menu:PlayRelease()
         open_board(source)
     end)
     button.name = "crew-services-recruitment-button"
-    button.text = text("船员招募", "Crew Recruitment")
-    button.tooltip = text("船员招募 · R / 左摇杆按下", "Crew Recruitment · R / L3")
+    button.text = text("招募", "Recruit")
+    button.tooltip = text("招募 · R / 左摇杆按下", "Recruit · R / L3")
     button.focusable = false
-    button:AddToClassList("station-button")
+    button:AddToClassList("lounge-back")
     button:AddToClassList("gof-semibold")
-    game.style(button, { position = "Absolute", left = 260, bottom = 40, width = 210, height = 56,
-        backgroundColor = button_background })
-    root:Add(button)
+    game.style(button, { left = 260 })
+    parent:Add(button)
     source.button = button
     entry_button = source
 end

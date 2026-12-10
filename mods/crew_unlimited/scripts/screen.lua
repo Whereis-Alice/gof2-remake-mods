@@ -34,7 +34,7 @@ local function detach()
     for _, mark in pairs(view.marks) do
         if mounted(root, mark.label) then mark.label.text = mark.base end
     end
-    for _, node in ipairs({ view.mode, view.assignment, view.inventory }) do
+    for _, node in ipairs({ view.mode, view.assignment, view.ships }) do
         if mounted(root, node) and node.parent and not node.parent.resourcesReleased then
             node:RemoveFromHierarchy()
         end
@@ -106,18 +106,17 @@ local function refresh(view)
     view.deployVisible = pilot ~= nil and manual
     view.buyVisible = pilot ~= nil
     view.buyEnabled = view.buyVisible and purchase.available(view.screen, pilot)
-    view.inventoryVisible = pilot ~= nil and kaamo.available(view.screen, pilot)
+    view.shipsVisible = pilot ~= nil and kaamo.available(view.screen, pilot)
     display(view.assignment, view.deployVisible or view.buyVisible)
     display(view.deploy, view.deployVisible)
     display(view.buy, view.buyVisible)
-    display(view.inventory, view.inventoryVisible)
+    display(view.ships, view.shipsVisible)
     view.deploy.text = pilot and marked[pilot.id] and text("转为待命", "Stand by") or text("加入出战", "Deploy")
     view.buy.text = text("购买舰船", "Buy ship")
     view.buy.tooltip = view.buyEnabled and text("在船坞为这名船员购舰", "Shop for this pilot's ship")
         or text("本站没有适用的在售舰船", "No eligible ships on sale here")
     view.buy:SetEnabled(view.buyEnabled)
     view.ships.text = text("库存舰船", "Stored ships")
-    view.warehouse.text = text("仓库装备", "Warehouse")
 end
 
 local function available()
@@ -187,10 +186,8 @@ local function bind(screen)
     game.style(view.deploy, { marginRight = 6 })
     view.buy = button(view, view.assignment, function() openFor(view, purchase.open) end, true)
 
-    view.inventory = actionRow(actions, 2)
-    view.ships = button(view, view.inventory, function() openFor(view, kaamo.openShips) end, true)
-    game.style(view.ships, { marginRight = 6 })
-    view.warehouse = button(view, view.inventory, function() openFor(view, kaamo.openStore) end, true)
+    view.ships = button(view, actions, function() openFor(view, kaamo.openShips) end)
+    actions:Insert(2, view.ships)
     current = view
     return view
 end
@@ -239,10 +236,7 @@ game.patch(screenType, "NavItems", function(original, screen)
         if item == back then
             if view.deployVisible then nav[#nav + 1] = view.deploy end
             if view.buyEnabled then nav[#nav + 1] = view.buy end
-            if view.inventoryVisible then
-                nav[#nav + 1] = view.ships
-                nav[#nav + 1] = view.warehouse
-            end
+            if view.shipsVisible then nav[#nav + 1] = view.ships end
         end
         nav[#nav + 1] = item
     end

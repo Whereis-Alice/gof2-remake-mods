@@ -41,14 +41,11 @@ local function available(screen, member)
     return at_kaamo(game.field(screen, "level"))
 end
 
-local function open_tab(screen, member, target)
-    return available(screen, member) and UnlimitedCrewPurchase.openEquip(screen, member, target)
-end
-
 UnlimitedCrewKaamo = {
     available = available,
-    openShips = function(screen, member) return open_tab(screen, member, tab.Ships) end,
-    openStore = function(screen, member) return open_tab(screen, member, tab.Shop) end
+    openShips = function(screen, member)
+        return available(screen, member) and UnlimitedCrewPurchase.openEquip(screen, member, tab.Ships)
+    end
 }
 
 local function crew_hangar(window)

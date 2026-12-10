@@ -29,6 +29,19 @@ local posts = { [10] = { 0, 0 }, [35] = { 0 }, [105] = { 3, 3 }, [club.Station] 
 local entry_button
 local board
 
+local function attached(node, parent)
+    return not node.resourcesReleased and not parent.resourcesReleased and node.parent == parent
+end
+
+local function current_source(source)
+    return source == entry_button and attached(source.button, source.root)
+        and game.field(source.menu, "root") == source.root
+end
+
+local function current_board(view)
+    return current_source(view.source) and attached(view.overlay, view.source.root)
+end
+
 local function text(zh, en)
     return localization.Language:sub(1, 2) == "zh" and zh or en
 end
@@ -108,17 +121,17 @@ local function roster(db, station, races)
 end
 
 local function close_board()
-    if not board then return end
-    local overlay = board.overlay
+    local view = board
     board = nil
-    overlay:RemoveFromHierarchy()
+    if view and attached(view.overlay, view.source.root) then view.overlay:RemoveFromHierarchy() end
 end
 
 local function remove_entry()
-    close_board()
-    if not entry_button then return end
-    entry_button.button:RemoveFromHierarchy()
+    local source = entry_button
+    -- Scene notifications can arrive after PanelRenderer has already released the tree.
     entry_button = nil
+    close_board()
+    if source and attached(source.button, source.root) then source.button:RemoveFromHierarchy() end
 end
 
 local function inspect_candidate(view, index)
@@ -138,9 +151,9 @@ local function inspect_candidate(view, index)
 
     close_board()
     menu:ShowDialog(chat.Text .. "\n\n" .. chat.ConfirmText, function()
+        if not current_source(view.source) or game.saved ~= view.saved or view.entries[index] ~= entry or entry.hired then return end
         local live_level, live_station = recruiting_station(view.source.panel)
-        if game.saved ~= view.saved or live_station ~= view.station or live_level.Database ~= view.db
-            or view.entries[index] ~= entry or entry.hired then return end
+        if live_station ~= view.station or live_level.Database ~= view.db then return end
         local confirmed = chat:Choose(choice.Okay)
         if confirmed ~= outcome.Confirm then
             if confirmed == outcome.Refused then menu:ShowToast(chat.RefusalText, false) end
@@ -150,8 +163,10 @@ local function inspect_candidate(view, index)
         if agent.accepted then
             entry.hired = true
             entry.refresh = session.PlaySeconds + rotation
-            menu:RefreshCredits()
-            menu:ShowToast(text(entry.name .. " 已签约。可在机库的船员页查看。", entry.name .. " joined your crew. See the Crew page in the hangar."), false)
+            if current_source(view.source) then
+                menu:RefreshCredits()
+                menu:ShowToast(text(entry.name .. " 已签约。可在机库的船员页查看。", entry.name .. " joined your crew. See the Crew page in the hangar."), false)
+            end
         end
     end, false)
 end
@@ -165,7 +180,7 @@ local function label(parent, caption, size, color)
 end
 
 local function invoke(view, index)
-    if board ~= view or view.frame == time.frameCount then return end
+    if board ~= view or view.frame == time.frameCount or not current_board(view) then return end
     view.frame = time.frameCount
     view.source.menu:PlayRelease()
     view.actions[index]()
@@ -184,7 +199,7 @@ local function add_button(view, parent, caption, action)
 end
 
 local function open_board(source)
-    if board or not can_open(source) then return end
+    if board or not current_source(source) or not can_open(source) then return end
     local level, station, races = recruiting_station(source.panel)
     if not level then return end
     local entries, saved = roster(level.Database, station, races)
@@ -221,13 +236,13 @@ local function open_board(source)
 end
 
 local function sync_entry(panel)
+    local root, menu = game.field(panel, "root"), game.field(panel, "menu")
+    if not root or root.resourcesReleased or not menu or game.field(menu, "root") ~= root then return end
     remove_entry()
     if not recruiting_station(panel) then return end
-    local root, menu = game.field(panel, "root"), game.field(panel, "menu")
-    if not root or not menu then return end
     local source = { panel = panel, root = root, menu = menu }
     local button = button_type.__new(function()
-        if entry_button ~= source then return end
+        if not current_source(source) then return end
         menu:PlayRelease()
         open_board(source)
     end)
@@ -275,21 +290,22 @@ game.patch(lounge, "RefreshTexts", function(original, panel)
 end)
 
 game.patch(station_menu, "OnNavigate", function(original, menu, move)
-    if not board or board.source.menu ~= menu then return original(menu, move) end
+    if not board or board.source.menu ~= menu or not current_board(board) then return original(menu, move) end
     move:StopPropagation()
-    local focus = game.field(menu, "root").focusController
+    local focus = board.source.root.focusController
     if focus then focus:IgnoreEvent(move) end
 end)
 
 game.patch(station_menu, "Update", function(original, menu)
     local source = entry_button
     if source and source.menu == menu then
-        if not recruiting_station(source.panel) then
+        if not current_source(source) or not recruiting_station(source.panel) then
             remove_entry()
         elseif not can_open(source) then
             close_board()
         else
             local kb, pad = keyboard.current, gamepad.current
+            if board and not attached(board.overlay, source.root) then close_board() end
             if board then return board_input(board, kb, pad) end
             if pressed(kb and kb.rKey) or pressed(pad and pad.leftStickButton) then
                 open_board(source)

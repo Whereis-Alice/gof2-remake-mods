@@ -21,16 +21,28 @@ local function display(element, visible)
     game.style(element, { display = visible and "flex" or "none" })
 end
 
+local function mounted(root, element)
+    return root and not root.resourcesReleased and element and not element.resourcesReleased
+        and root:Contains(element)
+end
+
 local function detach()
     local view = current
     current = nil
     if not view then return end
-    for _, mark in pairs(view.marks) do mark.label.text = mark.base end
-    view.mode:RemoveFromHierarchy()
-    view.assignment:RemoveFromHierarchy()
-    view.inventory:RemoveFromHierarchy()
-    view.note.text = view.originalNote
-    display(view.note, false)
+    local root = view.root
+    for _, mark in pairs(view.marks) do
+        if mounted(root, mark.label) then mark.label.text = mark.base end
+    end
+    for _, node in ipairs({ view.mode, view.assignment, view.inventory }) do
+        if mounted(root, node) and node.parent and not node.parent.resourcesReleased then
+            node:RemoveFromHierarchy()
+        end
+    end
+    if mounted(root, view.note) then
+        view.note.text = view.originalNote
+        display(view.note, false)
+    end
 end
 
 local function updateRows(view, planned, marked)
@@ -76,8 +88,8 @@ local function refresh(view)
     if total == 0 then
         wingNote = text("可到空间站酒吧招募船员。", "Hire pilots in the space lounge.")
     elseif manual then
-        wingNote = string.format(text("手动编队  %d/%d  ·  就绪 %d", "Manual wing  %d/%d  ·  %d ready"),
-            #markedIds, deployment.max, #plan)
+        wingNote = string.format(text("手动编队  %d 人  ·  就绪 %d", "Manual wing  %d assigned  ·  %d ready"),
+            #markedIds, #plan)
         view.mode.text = text("切换为自动编队", "Use automatic roster")
     else
         wingNote = string.format(text("自动编队  %d/%d  ·  按已付时长排序", "Automatic wing  %d/%d  ·  By paid time"),
@@ -113,8 +125,8 @@ local function available()
 end
 
 local function canAct(view)
-    return current == view and view.screen.IsOpen and available()
-        and not view.menu.IsDialogOpen and not game.field(view.menu, "SystemMenuOpen")
+    return current == view and mounted(view.root, view.note) and game.field(view.menu, "root") == view.root
+        and view.screen.IsOpen and available() and not view.menu.IsDialogOpen and not game.field(view.menu, "SystemMenuOpen")
 end
 
 local function button(view, parent, action, paired)
@@ -148,12 +160,14 @@ local function actionRow(actions, index)
 end
 
 local function bind(screen)
-    if current and current.screen == screen then return current end
+    if current and current.screen == screen and mounted(current.root, current.note) then return current end
     detach()
+    local root = game.field(screen, "root")
     local note = game.field(screen, "note")
     local actions = game.field(screen, "actions")
+    if not mounted(root, note) or not mounted(root, actions) then return end
     local view = {
-        screen = screen, menu = game.field(screen, "menu"), note = note,
+        screen = screen, menu = game.field(screen, "menu"), root = root, note = note,
         originalNote = note.text, marks = {},
     }
     view.mode = button(view, note.parent, function()
@@ -166,7 +180,7 @@ local function bind(screen)
     view.deploy = button(view, view.assignment, function()
         if not view.member or not deployment.isManual() then return end
         if not deployment.toggle(view.member) then
-            view.menu:ShowToast(text("出战名单已满，请先让一名船员待命。", "The wing is full. Put a pilot on standby first."), false)
+            view.menu:ShowToast(text("当前无法调整这名船员的出战状态。", "This pilot's assignment is unavailable."), false)
         end
         refresh(view)
     end, true)
@@ -192,7 +206,7 @@ game.patch(screenType, "Build", function(original, screen)
         return
     end
     local view = bind(screen)
-    if not view.member then refresh(view) end
+    if view and not view.member then refresh(view) end
 end)
 
 -- The spare places counted by the native screen are a hiring gate.
@@ -208,6 +222,7 @@ game.patch(screenType, "FillCard", function(original, screen, member, row, ship)
         return
     end
     local view = bind(screen)
+    if not view then return end
     view.member = member
     refresh(view)
 end)
@@ -215,7 +230,7 @@ end)
 game.patch(screenType, "NavItems", function(original, screen)
     local items = original(screen)
     local view = current
-    if not view or view.screen ~= screen or not screen.IsOpen then return items end
+    if not view or view.screen ~= screen or not screen.IsOpen or not mounted(view.root, view.mode) then return items end
     local nav = {}
     local rowCount = game.field(screen, "rows").Count
     local back = game.field(screen, "back")

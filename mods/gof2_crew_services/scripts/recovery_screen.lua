@@ -5,6 +5,7 @@ local Localization = game.type("GoF2Remake.Data.Localization")
 local NetSession = game.type("GoF2Remake.Data.NetSession")
 local Session = game.type("GoF2Remake.Data.Session")
 local screenType = "GoF2Remake.UI.CrewScreen"
+local menuType = "GoF2Remake.UI.StationMenu"
 
 local current
 
@@ -29,48 +30,75 @@ local function display(element, visible)
     game.style(element, { display = visible and "flex" or "none" })
 end
 
+local function contains(root, element)
+    return root and not root.resourcesReleased and element and not element.resourcesReleased and root:Contains(element)
+end
+
+local function ownsRoot(view)
+    return view.root and not view.root.resourcesReleased and game.field(view.menu, "root") == view.root
+end
+
+local function live(view)
+    return ownsRoot(view) and contains(view.root, view.actions) and contains(view.root, view.repair)
+        and view.repair.parent == view.actions
+end
+
 local function updateLabel(labels, label, value)
-    labels[#labels + 1] = { label = label, original = label.text }
+    labels[#labels + 1] = { label = label, original = label.text, applied = value }
     label.text = value
 end
 
-local function restoreLabels(labels)
-    for _, item in ipairs(labels) do item.label.text = item.original end
+local function restoreLabels(labels, root)
+    for _, item in ipairs(labels) do
+        if contains(root, item.label) and item.label.text == item.applied then
+            item.label.text = item.original
+        end
+    end
 end
 
 local function restoreCard(view)
-    restoreLabels(view.cardLabels)
+    restoreLabels(view.cardLabels, view.root)
     view.cardLabels = {}
     for button, enabled in pairs(view.nativeButtons) do
-        display(button, true)
-        button:SetEnabled(enabled)
+        if contains(view.root, button) then
+            display(button, true)
+            button:SetEnabled(enabled)
+        end
     end
     view.nativeButtons = {}
-    view.repair:SetEnabled(false)
-    display(view.repair, false)
+    if contains(view.root, view.repair) then
+        view.repair:SetEnabled(false)
+        display(view.repair, false)
+    end
 end
 
 local function detach()
     local view = current
     current = nil
     if not view then return end
-    restoreCard(view)
-    restoreLabels(view.rowLabels)
-    view.repair:RemoveFromHierarchy()
+    if ownsRoot(view) then
+        restoreCard(view)
+        restoreLabels(view.rowLabels, view.root)
+        if contains(view.root, view.repair) then view.repair:RemoveFromHierarchy() end
+    end
+    view.screen, view.menu, view.actions, view.root, view.repair = nil, nil, nil, nil, nil
+    view.rowLabels, view.cardLabels, view.nativeButtons = nil, nil, nil
 end
 
 local function canAct(view)
-    return current == view and view.screen.IsOpen and available()
+    return current == view and live(view) and view.screen.IsOpen and available()
         and not view.menu.IsDialogOpen and not game.field(view.menu, "SystemMenuOpen")
 end
 
 local function refresh(view)
+    if not canAct(view) then return end
     view.screen:RefreshTexts()
+    if not canAct(view) then return end
     local row = game.field(view.screen, "picked")
     local rows = game.field(view.screen, "rows")
     for i = 0, rows.Count - 1 do
         local button = game.get(rows, i)
-        if button.userData == row then
+        if contains(view.root, button) and button.userData == row then
             view.menu:Focus(button)
             return
         end
@@ -96,6 +124,7 @@ local function requestRefit(view)
         -- EndEdit writes the preview ship back to the pilot before the refit changes their loadout.
         if Crew.EditingMember == member then game.call(view.screen, "EndPreview") end
         local ok, notice = CrewRecovery.repair(member, quote)
+        if not canAct(view) then return end
         if ok then view.menu:RefreshCredits() end
         if notice then view.menu:ShowToast(notice, false) end
         refresh(view)
@@ -103,15 +132,21 @@ local function requestRefit(view)
 end
 
 local function bind(screen)
-    if current and current.screen == screen then return current end
+    if current and current.screen == screen and live(current) then return current end
     detach()
-    local view = { screen = screen, menu = game.field(screen, "menu"), cardLabels = {}, rowLabels = {}, nativeButtons = {} }
+    local actions = game.field(screen, "actions")
+    local root = game.field(screen, "root")
+    local menu = game.field(screen, "menu")
+    if not contains(root, actions) or game.field(menu, "root") ~= root then return end
+    local view = { screen = screen, menu = menu, actions = actions, root = root,
+        cardLabels = {}, rowLabels = {}, nativeButtons = {} }
     view.repair = Button.__new(function() requestRefit(view) end)
     view.repair:AddToClassList("crew-action")
     view.repair:AddToClassList("crew-action--equip")
     view.repair:AddToClassList("gof-semibold")
-    restoreCard(view)
-    game.field(screen, "actions"):Add(view.repair)
+    view.repair:SetEnabled(false)
+    display(view.repair, false)
+    actions:Add(view.repair)
     current = view
     return view
 end
@@ -160,22 +195,40 @@ end
 game.patch(screenType, "Build", function(original, screen)
     if available() then
         local view = bind(screen)
-        restoreLabels(view.rowLabels)
-        view.rowLabels = {}
+        if view then view.rowLabels = {} end   -- Build replaces the native rows.
     elseif current and current.screen == screen then
         detach()
     end
     return original(screen)
 end)
 
+game.patch(screenType, "Open", function(original, screen, member)
+    if current and current.screen == screen then detach() end
+    return original(screen, member)
+end)
+
+game.patch(menuType, "OnUIReload", function(original, menu, renderer, root, version)
+    if current and current.menu == menu then detach() end
+    return original(menu, renderer, root, version)
+end)
+
+game.patch(menuType, "OnDisable", function(original, menu)
+    if current and current.menu == menu then detach() end
+    return original(menu)
+end)
+
 game.patch(screenType, "AddRow", function(original, screen, index)
     original(screen, index)
     local view = current
-    if not view or view.screen ~= screen or index < 0 then return end
+    if not view or view.screen ~= screen or index < 0 or not live(view) then return end
     local state = status(game.get(Session.CrewMembers, index))
     if not state then return end
     local rows = game.field(screen, "rows")
-    updateLabel(view.rowLabels, game.get(rows, rows.Count - 1):ElementAt(2), statusText(state))
+    local row = rows.Count > 0 and game.get(rows, rows.Count - 1)
+    if contains(view.root, row) and row.userData == index then
+        local label = row:ElementAt(2)
+        if contains(view.root, label) then updateLabel(view.rowLabels, label, statusText(state)) end
+    end
 end)
 
 game.patch(screenType, "Preview", function(original, screen, member, ship)
@@ -185,9 +238,11 @@ end)
 
 game.patch(screenType, "Pick", function(original, screen, index, sound)
     local view = current
-    if view and view.screen == screen then restoreCard(view) end
+    if view and view.screen == screen then
+        if live(view) then restoreCard(view) else detach() end
+    end
     original(screen, index, sound)
-    if not view or view.screen ~= screen then return end
+    if current ~= view or not view or view.screen ~= screen or not live(view) then return end
     local member = game.field(screen, "Picked")
     local state = status(member)
     if state then showRecovery(view, member, state) end
@@ -202,7 +257,7 @@ end
 game.patch(screenType, "NavItems", function(original, screen)
     local items = original(screen)
     local view = current
-    if not view or view.screen ~= screen or not screen.IsOpen or not view.repair.enabledSelf then return items end
+    if not view or view.screen ~= screen or not live(view) or not screen.IsOpen or not view.repair.enabledSelf then return items end
     local back = game.field(screen, "back")
     for i, item in ipairs(items) do
         if item == back then

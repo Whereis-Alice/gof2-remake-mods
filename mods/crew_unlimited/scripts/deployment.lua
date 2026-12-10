@@ -9,7 +9,6 @@ local vector = game.type("UnityEngine.Vector3")
 local unity_object = game.type("UnityEngine.Object")
 
 local native_limit = 3
-local limit = 6
 
 local function available()
     return game.multiplayer() == "none" and not net_session.Active and not net_session.SessionGame and crew.Enabled
@@ -37,7 +36,6 @@ local function marks(members)
         if type(id) == "number" and members[id] and not seen[id] then
             ids[#ids + 1] = id
             seen[id] = true
-            if #ids == limit then break end
         end
     end
     return ids
@@ -96,14 +94,12 @@ local function toggle(member)
             return true
         end
     end
-    if #ids >= limit then return false end
     ids[#ids + 1] = member.id
     game.saved.deploymentIds = ids
     return true
 end
 
 UnlimitedCrewDeployment = {
-    max = limit,
     autoMax = native_limit,
     isManual = is_manual,
     setManual = set_manual,
@@ -155,20 +151,22 @@ game.patch("GoF2Remake.Data.Crew", "Flying", function(original)
     return list
 end)
 
--- Offsets in Unity metres. Native formation already handles slots 0 through 3.
-local extra_launch = {
-    [3] = { 0, -50, -120 },
-    [4] = { -140, -30, -180 },
-    [5] = { 140, -30, -180 }
-}
-local extra_formation = {
-    [4] = { -280, -60, -260 },
-    [5] = { 280, -60, -260 }
-}
+local function wing_position(lead, slot, spread, launching)
+    local x, y, z = 0, -50, -120
+    if slot > native_limit then
+        -- Put each pair in a progressively wider row behind the native wing.
+        -- Distances are Unity metres and grow in both width and depth.
+        local pair = math.floor((slot - native_limit - 1) / 2)
+        local row = math.floor((math.sqrt(8 * pair + 1) - 1) / 2)
+        local lane = pair - row * (row + 1) / 2
+        local side = slot % 2 == 0 and -1 or 1
+        x = side * (lane + 1) * (launching and 140 or 280)
+        y = -(1 + row % 2) * (launching and 30 or 60)
+        z = launching and (-180 - row * 150 - lane * 35) or (-260 - row * 220 - lane * 60)
+    end
 
-local function offset_from(lead, offset, spread)
     local p, r, u, f = lead.position, lead.right, lead.up, lead.forward
-    local x, y, z = offset[1] * spread, offset[2] * spread, offset[3] * spread
+    x, y, z = x * spread, y * spread, z * spread
     return vector.__new(
         p.x + r.x * x + u.x * y + f.x * z,
         p.y + r.y * x + u.y * y + f.y * z,
@@ -176,9 +174,10 @@ local function offset_from(lead, offset, spread)
 end
 
 game.patch("GoF2Remake.World.NpcShip", "FormUpOn", function(original, ship, lead, spread)
-    local offset = ship.CrewPilot and extra_formation[game.field(ship, "wingSlot")]
-    if not offset or not available() then return original(ship, lead, spread) end
-    game.setField(ship, "targetPos", offset_from(lead, offset, spread))
+    local slot = ship.CrewPilot and game.field(ship, "wingSlot")
+    -- The native formation already places slots 0 through 3.
+    if not slot or slot <= native_limit or not available() then return original(ship, lead, spread) end
+    game.setField(ship, "targetPos", wing_position(lead, slot, spread, false))
     game.setField(ship, "followingWaypoint", true)
 end, "Transform, float")
 
@@ -208,13 +207,13 @@ end
 local function add_pilot(traffic, player, db, flying, member, unarmed)
     local ships = traffic.Ships
     local before = ships.Count
+    local slot = flying.Count
     local ok, failure = pcall(function()
-        local slot = flying.Count
         local spec = spawn_spec.__new()
         spec.group = npc_group.Wingman
         spec.race, spec.ship, spec.name = member.race, member.ship, member.name
         spec.alwaysFriend, spec.noLoot = true, true
-        spec.position = orbit_scale.ToGame(offset_from(player, extra_launch[slot], 1))
+        spec.position = orbit_scale.ToGame(wing_position(player, slot, 1, true))
         spec.hitpoints = game.call(crew, "Hull", db, member)
         spec.turretItems = game.call(crew, "Turrets", db, member)
         if unarmed then spec.turretItems:Clear() end
@@ -228,11 +227,11 @@ local function add_pilot(traffic, player, db, flying, member, unarmed)
         game.call(ship, "MakeCrew", member)
         flying:Add(member)
     end)
-    if ok then return true end
+    if ok then return end
 
     rollback_ships(ships, before)
+    for index = flying.Count - 1, slot, -1 do flying:RemoveAt(index) end
     game.log("Unlimited Crew could not launch " .. tostring(member.name) .. ": " .. tostring(failure))
-    return false
 end
 
 game.patch("GoF2Remake.World.Traffic", "SpawnWingmen", function(original, traffic, player, unarmed)
@@ -277,9 +276,17 @@ game.patch("GoF2Remake.World.Traffic", "SpawnWingmen", function(original, traffi
     for index = 1, native_limit do
         if game.get(flying, index - 1) ~= picks[index] then return end
     end
-    local added = false
+    local before_extras = ships.Count
     for index = native_limit + 1, #picks do
-        if add_pilot(traffic, player, db, flying, picks[index], unarmed) then added = true end
+        add_pilot(traffic, player, db, flying, picks[index], unarmed)
     end
-    if added then traffic:ConnectPlayers(-99) end
+    if ships.Count > before_extras then
+        local connected, problem = pcall(game.call, traffic, "ConnectPlayers", -99)
+        if not connected then
+            rollback_ships(ships, before_extras)
+            for index = flying.Count - 1, native_limit, -1 do flying:RemoveAt(index) end
+            pcall(game.call, traffic, "ConnectPlayers", -99)
+            game.log("Unlimited Crew could not connect the extended formation: " .. tostring(problem))
+        end
+    end
 end, "Transform, bool")

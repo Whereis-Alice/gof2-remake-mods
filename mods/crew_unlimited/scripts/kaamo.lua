@@ -123,9 +123,13 @@ local function mount(hangar, item)
 end
 
 local function remove_action()
-    if not action then return end
-    action.button:RemoveFromHierarchy()
+    local previous = action
     action = nil
+    if not previous then return end
+    local button = previous.button
+    if not button.resourcesReleased and button.parent and not button.parent.resourcesReleased then
+        button:RemoveFromHierarchy()
+    end
 end
 
 game.patch(hangar_type, "StockOf", function(original, hangar, item)
@@ -160,9 +164,10 @@ game.patch(window_type, "ShowDetails", function(original, window)
 
     local current = { window = window }
     local button = button_type.__new(function()
+        if action ~= current or current.button.resourcesReleased then return end
         local pilot, _, live_hangar = store_context(window)
         local menu = game.field(window, "menu")
-        if action ~= current or pilot ~= member or live_hangar ~= hangar or not menu or menu.IsDialogOpen then return end
+        if pilot ~= member or live_hangar ~= hangar or not menu or menu.IsDialogOpen then return end
         menu:PlayRelease()
         local fitted, message = mount(hangar, item)
         if fitted then

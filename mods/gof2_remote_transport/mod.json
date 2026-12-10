@@ -1,0 +1,14 @@
+{
+  "id": "gof2_remote_transport",
+  "name": {
+    "zh": "远程运输服务",
+    "en": "Remote Transport Service"
+  },
+  "version": "1.0.2",
+  "author": "狐狸",
+  "preview": "preview.png",
+  "description": {
+    "zh": "卡莫俱乐部为 VIP 会员提供远程运输服务。持有生效的原版卡莫 VIP 卡后，可从机库远程寄存和取回货物，飞行中也可从「行动」菜单寄存。货物存入卡莫俱乐部原有仓库，每批消耗 1 个能量元。",
+    "en": "Kaamo Club provides remote freight to VIP members. With an active original Kaamo VIP Card, send or retrieve cargo from the hangar, or send cargo from the Actions menu in flight. Shipments use the existing Kaamo Club warehouse and cost 1 Energy Cell per batch."
+  }
+}

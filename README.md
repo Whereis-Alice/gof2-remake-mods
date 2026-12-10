@@ -1,11 +1,13 @@
 # 浴火银河 2 重制版模组
 
-狐狸制作的两款《浴火银河 2》重制版模组，适用 Windows 版 GoF2 Remake 2026.12.02 单人战役。两款可独立启用。[重制版项目](https://github.com/JoppieToppie/Galaxy-on-Fire-2-Unity-Remake)
+收录适用于 Windows 版 GoF2 Remake 2026.12.02 单人存档的模组，可独立启用。[重制版项目](https://github.com/JoppieToppie/Galaxy-on-Fire-2-Unity-Remake)
 
 | 模组 | 版本 | 功能 | 下载与说明 |
 | --- | --- | --- | --- |
 | 卡莫扩展改装 | 1.3.0 | 在卡莫酒吧找三名技师加装主武器、副武器和炮塔槽。原版的四项卡莫改装最多叠至 15 级。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.0.0/gof2_kaamo_workshop.zip) · [使用说明](mods/gof2_kaamo_workshop/README.md) |
 | 相位货运设备 | 2.2.0 | 飞行中或停靠时可寄存货物，停靠后可取回。点物品就能在转运界面查看原版属性和说明。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.0.0/gof2_phase_cargo.zip) · [使用说明](mods/gof2_phase_cargo/README.md) |
+| 无限机组 | 2.0.1 | 长期船员可继续招募，手动指定最多六人出战，可为船员购舰和配装。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.1.0/crew_unlimited.zip) · [使用说明](mods/crew_unlimited/README.md) |
+| 远程运输服务 | 1.0.2 | 用卡莫 VIP 卡开通，停靠后可通过透明图标寄存及取回，飞行中可寄存。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.1.0/gof2_remote_transport.zip) · [使用说明](mods/gof2_remote_transport/README.md) |
 
 ## 安装
 
@@ -18,4 +20,7 @@
 - **卡莫扩展改装**。购买卡莫俱乐部并推进到原版技师出现后，到酒吧找凯拉·温、鲁克特或萨里克·纳尔。每次加一个槽，主武器和副武器各最多加四个，炮塔最多加三个。
 - **相位货运设备**。购买卡莫俱乐部后，可前往沃尔夫-赖泽星系的赛诺姆（Thynome），在机库商店购买「盲点」和「回声」。停靠时用机库底部的设备图标，飞行中从「行动」菜单选择「盲点」。每批转运成功后消耗一个能量元。
 
-模组作者为狐狸。封面中的游戏画面和物品图标来自《浴火银河 2》及重制版。
+- **无限机组**。在酒吧招募船员，通过「机组」设定名单、购舰或使用卡莫库存。
+- **远程运输服务**。持卡莫 VIP 卡，可在机库底部用箭头图标寄存或取回，在飞行中的「行动」菜单寄存。
+
+卡莫扩展改装、相位货运设备和远程运输服务作者为狐狸。无限机组沿用原模组作者 script 的署名。封面中的游戏画面和物品图标来自《浴火银河 2》及重制版。

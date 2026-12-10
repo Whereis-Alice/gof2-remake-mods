@@ -1,11 +1,7 @@
 {
   "id": "crew_unlimited",
-  "name": {
-    "en": "Unlimited Crew",
-    "zh": "无限机组",
-    "de": "Unbegrenzte Crew"
-  },
-  "version": "2.1.4",
+  "name": "GoF2 Re 无限机组 2.1.5",
+  "version": "2.1.5",
   "author": "script & 狐狸",
   "description": {
     "zh": "长期船员名册无人数上限。自动编队按剩余已付飞行时间派出最多三人，手动编队可指定任意数量的就绪船员出战。选中船员，可在有舰船在售的空间站为其购舰，在卡莫为其调配库存舰船和装备，换舰时可出售旧舰并将可拆装备入库。适用于启用了机组规则的单人存档。",

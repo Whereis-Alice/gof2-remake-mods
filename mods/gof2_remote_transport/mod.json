@@ -1,10 +1,7 @@
 {
   "id": "gof2_remote_transport",
-  "name": {
-    "zh": "远程运输服务",
-    "en": "Remote Transport Service"
-  },
-  "version": "1.0.2",
+  "name": "GoF2 Re 远程运输服务 1.0.3",
+  "version": "1.0.3",
   "author": "狐狸",
   "preview": "preview.png",
   "description": {

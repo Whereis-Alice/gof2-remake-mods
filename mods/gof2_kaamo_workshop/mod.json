@@ -1,10 +1,7 @@
 {
   "id": "gof2_kaamo_workshop",
-  "name": {
-    "zh": "卡莫扩展改装",
-    "en": "Kaamo Workshop Expansion"
-  },
-  "version": "1.3.0",
+  "name": "GoF2 Re 卡莫扩展改装 1.3.1",
+  "version": "1.3.1",
   "author": "狐狸",
   "preview": "preview.png",
   "description": {

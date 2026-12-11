@@ -1,4 +1,4 @@
--- GoF2 Re 滚轮自由镜头 1.0.1. Keep native camera placement and ship controls.
+-- GoF2 Re 滚轮自由镜头 1.0.2. Keep native camera placement and ship controls.
 local zoom=require("lib.zoom")
 local adapter=require("lib.adapter").new(game)
 local defaults=game.readJson("data/settings.json") or {}
@@ -73,7 +73,7 @@ local function statusText()
     if live and camera.ready and camera.lastCallbackFrame and frame-camera.lastCallbackFrame>2 then
         reason="未收到镜头更新，请重新启用模组"
     end
-    return string.format("滚轮自由镜头 1.0.1：%s；接口%s；%s；倍率 %.2f；最近滚轮 %.2f；异常 %d。",
+    return string.format("滚轮自由镜头 1.0.2：%s；接口%s；%s；倍率 %.2f；最近滚轮 %.2f；异常 %d。",
         camera.config.enabled and "开启" or "关闭",camera.ready and "就绪" or "已恢复原生",
         reason,camera.lastScale,camera.lastWheel or 0,camera.errors)
 end
@@ -104,4 +104,4 @@ game.addCommand("gof2camera",function(args)
     end
     return statusText()
 end)
-adapter.log("1.0.1 已加载；滚轮上拉近、下拉远；Home 恢复，F8 查看状态。")
+adapter.log("1.0.2 已加载；滚轮上拉近、下拉远；Home 恢复，F8 查看状态。")

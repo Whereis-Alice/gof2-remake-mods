@@ -1,12 +1,14 @@
 # GoF2 Re 滚轮自由镜头
 
-版本 **1.0.1**，作者 **狐狸**。适用于 Windows 版 GoF2 Remake **2026.12.02** 的单人飞行。
+版本 **1.0.2**，作者 **狐狸**。适用于 Windows 版 GoF2 Remake **2026.12.02** 的单人飞行。
+
+![GoF2 Re 滚轮自由镜头](preview.png)
 
 在正常的主追踪视角中，用鼠标滚轮平滑拉近或拉远镜头，方便驾驶大型舰船和其他模组舰船时调整视野。普通追踪镜头与 EVERSPACE 2 远、近追踪镜头均可使用。
 
 ## 安装
 
-1. 将 **GoF2 Re 滚轮自由镜头 1.0.1.zip** 放进 `D:\GAMES\hhh\GoF2Remake\Mods\`，无需解压。
+1. 将 **GoF2 Re 滚轮自由镜头 1.0.2.zip** 放进 `D:\GAMES\hhh\GoF2Remake\Mods\`，无需解压。
 2. 启动游戏，在「附加内容 → 模组 → 模组浏览器」刷新并启用 **GoF2 Re 滚轮自由镜头**。
 3. 确认「模组脚本」授权，进入单人存档。
 
@@ -77,6 +79,10 @@
 `scripts/` 包含运行脚本，`scripts/lib/` 包含缩放和游戏接入逻辑，`tests/` 提供不启动游戏的离线检查。
 
 [重制项目](https://github.com/JoppieToppie/Galaxy-on-Fire-2-Unity-Remake) · [模组仓库](https://github.com/Whereis-Alice/gof2-remake-mods)
+
+## 1.0.2 封面
+
+新增统一系列封面，使用原版 GoF2 Remake 舰船网格和贴图离线渲染，再以原作太空工业风格排版。
 
 ## 1.0.1 修复
 

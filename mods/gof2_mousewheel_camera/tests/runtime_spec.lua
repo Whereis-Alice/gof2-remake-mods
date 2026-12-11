@@ -478,7 +478,7 @@ local function run(Camera,zoom,mainSource)
         f.A.blockReason=function() return "测试输入保护" end
         f.paused=true
         main.invoke(main.events.update)
-        check(f.lastNotice and f.lastNotice:find("1.0.1",1,true),"single-player status shortcut displays this build")
+        check(f.lastNotice and f.lastNotice:find("1.0.2",1,true),"single-player status shortcut displays this build")
         check(f.lastNotice:find("测试输入保护",1,true),"status shortcut displays the actual blocking condition")
 
         f=fixture(); main=loadMain(f)

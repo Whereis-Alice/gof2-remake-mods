@@ -72,15 +72,26 @@ end
 local audio_extensions = { ogg = true, mp3 = true, wav = true }
 local custom_group = { zh = "自定义音乐", en = "Custom Music" }
 local custom_tracks = {}
+local library_revision = 0
 
-for _, path in ipairs(game.files("tracks")) do
-    local name, extension = path:match("^[^/]+/([^/]+%.([^/%.]+))$")
-    if name and audio_extensions[extension:lower()] then
-        custom_tracks[#custom_tracks + 1] = { id = path, zh = name, en = name, file = path, group = custom_group }
+local function reload_custom()
+    for _, track in ipairs(custom_tracks) do by_id[track.id] = nil end
+    custom_tracks = {}
+    for _, path in ipairs(game.files("tracks")) do
+        local name, extension = path:match("/([^/]+%.([^/%.]+))$")
+        if name and audio_extensions[extension:lower()] then
+            local folder = path:match("^[^/]+/(.+)/[^/]+$")
+            local caption = folder and (name .. "  ·  " .. folder) or name
+            local track = { id = path, zh = name, en = name, file = path, group = custom_group, caption = caption }
+            custom_tracks[#custom_tracks + 1] = track
+            by_id[track.id] = track
+        end
     end
+    table.sort(custom_tracks, function(a, b) return a.file:lower() < b.file:lower() end)
+    library_revision = library_revision + 1
 end
-table.sort(custom_tracks, function(a, b) return a.file:lower() < b.file:lower() end)
-for _, track in ipairs(custom_tracks) do add(track) end
+
+reload_custom()
 
 local current
 local next_check = 0
@@ -165,9 +176,13 @@ end
 
 local function catalog()
     local result = {}
-    for _, track in ipairs(tracks) do
-        result[#result + 1] = { id = track.id, label = label(track), group = track.group and label(track.group) }
+    local function collect(group)
+        for _, track in ipairs(group) do
+            result[#result + 1] = { id = track.id, label = track.caption or label(track), group = track.group and label(track.group) }
+        end
     end
+    collect(tracks)
+    collect(custom_tracks)
     return result
 end
 
@@ -255,4 +270,6 @@ KaamoMusic = {
         if state then select_track(state, id, true) end
     end,
     new_player = new_player,
+    reload_custom = reload_custom,
+    library_revision = function() return library_revision end,
 }

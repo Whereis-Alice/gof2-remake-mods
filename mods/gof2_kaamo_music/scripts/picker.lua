@@ -8,6 +8,8 @@ local element = game.type(ui .. "VisualElement")
 local label = game.type(ui .. "Label")
 local button = game.type(ui .. "Button")
 local scroll = game.type(ui .. "ScrollView")
+local field = game.type(ui .. "TextField")
+local scroller = game.type(ui .. "ScrollerVisibility")
 local picking = game.type(ui .. "PickingMode")
 local active
 
@@ -16,9 +18,11 @@ local function show(node, visible)
 end
 
 local function detach(node)
-    if not node.resourcesReleased and node.parent and not node.parent.resourcesReleased then
-        node:RemoveFromHierarchy()
-    end
+    pcall(function()
+        if not node.resourcesReleased and node.parent and not node.parent.resourcesReleased then
+            node:RemoveFromHierarchy()
+        end
+    end)
 end
 
 local function close(state)
@@ -87,6 +91,8 @@ end
 
 local function refresh_playback(picker, playback)
     local status = playback.status()
+    local importing = KaamoMusicImport and KaamoMusicImport.status()
+    if importing and importing ~= "" then status = status .. "\n" .. importing end
     if picker.status.text ~= status then picker.status.text = status end
     local id = playback.playing()
     if picker.playing == id then return end
@@ -111,14 +117,17 @@ local function open_picker(root, playback, options)
     overlay.name = "kaamo-music-overlay"
     local live = true
     local picker = { element = overlay, handles = {}, buttons = {}, rows = {}, controls = {}, flight = options.flight }
+    local row_handles = {}
+    local focused = 1
     local function close_picker()
         if not live then return end
         live = false
         for _, handle in ipairs(picker.handles) do pcall(game.off, handle) end
+        for _, handle in ipairs(row_handles) do pcall(game.off, handle) end
         detach(overlay)
         if options.on_close then options.on_close() end
     end
-    local function add_control(parent, caption, callback, style)
+    local function add_control(parent, caption, callback, style, handles)
         local invoke = function()
             if not live then return end
             if options.sound then options.sound() end
@@ -127,7 +136,13 @@ local function open_picker(root, playback, options)
         local node, handle = action(parent, caption, invoke, style)
         picker.buttons[#picker.buttons + 1] = node
         picker.controls[node] = invoke
-        picker.handles[#picker.handles + 1] = handle
+        handles = handles or picker.handles
+        handles[#handles + 1] = handle
+        if options.flight then
+            game.style(node, { backgroundColor = "#102536", color = "#ddecf5", backgroundImage = "None",
+                borderTopWidth = 0, borderRightWidth = 0, borderBottomWidth = 0,
+                borderLeftWidth = 3, borderLeftColor = "#1f4055" })
+        end
         return node
     end
     local panel = add(overlay, element.__new(), {
@@ -152,73 +167,165 @@ local function open_picker(root, playback, options)
         fontSize = 17, color = "#87daf1", whiteSpace = "Normal", flexShrink = 0,
         marginLeft = 20, marginRight = 20, marginBottom = 10,
     })
-    local list = add(panel, scroll.__new(), {
+    local tools = add(panel, element.__new(), {
+        flexDirection = "Row", flexWrap = "Wrap", alignItems = "Center", flexShrink = 0,
+        paddingLeft = 15, paddingRight = 15, paddingBottom = 8,
+    })
+    local search = add(tools, field.__new(), { flexGrow = 1, minWidth = 180, height = 36, fontSize = 18 })
+    search.name = "kaamo-music-search"
+    search.label = music.text("搜索", "Search")
+    search.tooltip = music.text("按歌名、文件夹或曲目分组搜索", "Search by title, folder, or group")
+    local function tool_button(parent, caption, callback)
+        local node = add_control(parent, caption, callback, {
+            height = 36, paddingTop = 0, paddingBottom = 0, paddingLeft = 10, paddingRight = 10,
+            marginLeft = 4, marginTop = 0, marginBottom = 0, fontSize = 16, unityTextAlign = "MiddleCenter",
+        })
+        node:AddToClassList("station-button")
+        return node
+    end
+    if KaamoMusicImport then
+        tool_button(tools, music.text("添加歌曲", "Add songs"), function() KaamoMusicImport.start("files") end)
+        tool_button(tools, music.text("添加文件夹", "Add folder"), function() KaamoMusicImport.start("folder") end)
+    end
+
+    local list = scroll.__new()
+    list.name = "kaamo-music-track-list"
+    list:AddToClassList("gof-no-scroll-bar")
+    list.verticalScrollerVisibility = scroller.Auto
+    list.horizontalScrollerVisibility = scroller.Hidden
+    add(panel, list, {
         flexGrow = 1, flexShrink = 1, minHeight = 0, paddingLeft = 16, paddingRight = 10,
         paddingTop = 5, paddingBottom = 10, backgroundColor = "#081420", borderTopWidth = 1, borderTopColor = "#315469",
     })
-    list.name = "kaamo-music-track-list"
-    local group
-    for _, track in ipairs(tracks) do
-        if track.group ~= group then
-            group = track.group
-            if group then
-                local heading = add(list, label.__new(group), {
-                    fontSize = 16, color = "#83a7bc", paddingLeft = 12, marginTop = 10, marginBottom = 3, flexShrink = 0,
-                })
-                heading.pickingMode = picking.Ignore
-                heading:AddToClassList("gof-semibold")
-            end
-        end
-        local id = track.id
-        local node = add_control(list, track.label, function()
-            playback.select(id)
-            refresh_playback(picker, playback)
-        end, {
-            minHeight = 42, flexShrink = 0, marginLeft = 0, marginRight = 5, marginTop = 0,
-            marginBottom = 3, paddingLeft = 12, unityTextAlign = "MiddleLeft", whiteSpace = "Normal", fontSize = 19,
-        })
-        node:AddToClassList("lounge-row")
-        picker.rows[id] = node
-    end
-    local focused = 2
-    if options.flight then
-        for _, node in ipairs(picker.buttons) do
-            game.style(node, { backgroundColor = "#102536", color = "#ddecf5", backgroundImage = "None",
-                borderTopWidth = 0, borderRightWidth = 0, borderBottomWidth = 0,
-                borderLeftWidth = 3, borderLeftColor = "#1f4055" })
-        end
-    end
+    local footer = add(panel, element.__new(), {
+        flexDirection = "Row", alignItems = "Center", justifyContent = "SpaceBetween", flexShrink = 0,
+        paddingLeft = 15, paddingRight = 15, paddingTop = 4, paddingBottom = 4,
+    })
+    local page = 1
+    local page_size = 50
+    local render
+    local previous_page = tool_button(footer, music.text("上一页", "Previous"), function() page = page - 1; render(true) end)
+    local page_label = add(footer, label.__new(""), { fontSize = 16, color = "#83a7bc" })
+    local next_page = tool_button(footer, music.text("下一页", "Next"), function() page = page + 1; render(true) end)
+    local fixed_buttons = #picker.buttons
+
     local function sync_focus(index)
         if options.flight then
-            game.style(picker.buttons[focused], { backgroundColor = "#102536" })
+            if picker.buttons[focused] then game.style(picker.buttons[focused], { backgroundColor = "#102536" }) end
             game.style(picker.buttons[index], { backgroundColor = "#20475e" })
         end
         focused = index
     end
+    render = function(focus_list)
+        local restore_row_focus = focused > fixed_buttons and not picker.typing()
+        local words = {}
+        for word in (search.value or ""):lower():gmatch("%S+") do words[#words + 1] = word end
+        local matches = {}
+        for _, track in ipairs(tracks) do
+            local haystack = (track.label .. " " .. (track.group or "") .. " " .. track.id):lower()
+            local match = true
+            for _, word in ipairs(words) do
+                if not haystack:find(word, 1, true) then match = false; break end
+            end
+            if match then matches[#matches + 1] = track end
+        end
+        local pages = math.max(1, math.ceil(#matches / page_size))
+        page = math.max(1, math.min(page, pages))
+        show(footer, pages > 1)
+        previous_page:SetEnabled(page > 1)
+        next_page:SetEnabled(page < pages)
+        page_label.text = page .. " / " .. pages
+
+        for _, handle in ipairs(row_handles) do pcall(game.off, handle) end
+        row_handles = {}
+        for i = #picker.buttons, fixed_buttons + 1, -1 do
+            picker.controls[picker.buttons[i]] = nil
+            picker.buttons[i] = nil
+        end
+        picker.rows, picker.playing = {}, nil
+        list:Clear()
+        list.scrollOffset = Vector2.zero
+        local group
+        for index = (page - 1) * page_size + 1, math.min(page * page_size, #matches) do
+            local track = matches[index]
+            if track.group ~= group then
+                group = track.group
+                if group then
+                    local section = add(list, label.__new(group), {
+                        fontSize = 16, color = "#83a7bc", paddingLeft = 12, marginTop = 10, marginBottom = 3, flexShrink = 0,
+                    })
+                    section.pickingMode = picking.Ignore
+                    section:AddToClassList("gof-semibold")
+                end
+            end
+            local id = track.id
+            local node = add_control(list, track.label, function()
+                playback.select(id)
+                refresh_playback(picker, playback)
+            end, {
+                minHeight = 42, flexShrink = 0, marginLeft = 0, marginRight = 5, marginTop = 0,
+                marginBottom = 3, paddingLeft = 12, unityTextAlign = "MiddleLeft", whiteSpace = "Normal", fontSize = 19,
+            }, row_handles)
+            node:AddToClassList("lounge-row")
+            picker.rows[id] = node
+        end
+        if #matches == 0 then
+            add(list, label.__new(music.text("没有匹配的曲目", "No matching tracks")),
+                { fontSize = 18, color = "#83a7bc", marginTop = 12 })
+        end
+        refresh_playback(picker, playback)
+        if focus_list or restore_row_focus then
+            local first_row = picker.buttons[fixed_buttons + 1]
+            sync_focus(first_row and fixed_buttons + 1 or 1)
+            local target = first_row or done
+            target:Focus()
+        elseif focused > #picker.buttons then
+            focused = 1
+        end
+    end
+    local query = search.value or ""
+    local revision = music.library_revision()
     picker.handles[#picker.handles + 1] = game.uiEvent(overlay, "FocusInEvent", function(event)
         local target = event.target
         for index, node in ipairs(picker.buttons) do
             if target == node then
                 sync_focus(index)
-                if node ~= done then list:ScrollTo(node) end
+                if index > fixed_buttons then list:ScrollTo(node) end
                 break
             end
         end
     end)
     picker.close = close_picker
-    picker.refresh = function() if live then refresh_playback(picker, playback) end end
+    picker.typing = function()
+        local controller = root.focusController
+        local target = controller and controller.focusedElement
+        return target and (target == search or search:Contains(target))
+    end
+    picker.refresh = function()
+        if not live then return end
+        local current_revision = music.library_revision()
+        local current_query = search.value or ""
+        if query ~= current_query or current_revision ~= revision then
+            if current_revision ~= revision then tracks = playback.tracks() end
+            page, query, revision = 1, current_query, current_revision
+            render(false)
+        end
+        refresh_playback(picker, playback)
+    end
     picker.step = function(delta)
         if not live then return end
-        local next_index = math.max(1, math.min(#picker.buttons, focused + delta))
-        local node = picker.buttons[next_index]
-        sync_focus(next_index)
-        node:Focus()
-        if node ~= done then list:ScrollTo(node) end
+        for index = focused + delta, delta > 0 and #picker.buttons or 1, delta do
+            local node = picker.buttons[index]
+            if node.enabledInHierarchy then
+                sync_focus(index)
+                node:Focus()
+                if index > fixed_buttons then list:ScrollTo(node) end
+                break
+            end
+        end
     end
     picker.activate = function() if live then picker.controls[picker.buttons[focused]]() end end
-    picker.refresh()
-    sync_focus(2)
-    picker.buttons[2]:Focus()
+    render(true)
     return picker
 end
 

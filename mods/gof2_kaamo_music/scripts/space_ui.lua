@@ -119,6 +119,7 @@ game.patch("GoF2Remake.UI.PauseMenu", "Tick", function(original, pause)
         return
     end
 
+    if context.view.typing and context.view.typing() then return end
     local dpad = pad and pad.dpad
     if (keys and (pressed(keys.upArrowKey) or pressed(keys.wKey))) or pressed(dpad and dpad.up) then
         context.view.step(-1)

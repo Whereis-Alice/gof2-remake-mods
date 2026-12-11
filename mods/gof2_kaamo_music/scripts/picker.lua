@@ -140,7 +140,7 @@ local function open_picker(root, playback, options)
         flexDirection = "Row", alignItems = "Center", justifyContent = "SpaceBetween",
         paddingLeft = 20, paddingRight = 16, paddingTop = 10, paddingBottom = 8, flexShrink = 0,
     })
-    local heading = add(header, label.__new(music.text("点唱机", "Jukebox")), {
+    local heading = add(header, label.__new(options.title or music.text("点唱机", "Jukebox")), {
         fontSize = 28, color = "#f3f9ff",
     })
     heading:AddToClassList("gof-semibold")

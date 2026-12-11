@@ -10,6 +10,10 @@ local gamepad = game.type("UnityEngine.InputSystem.Gamepad")
 local jukebox_action = -734218
 local active
 
+local function title()
+    return music.text("舰载音响", "Ship Stereo")
+end
+
 local function selectable_level()
     local level = music.level()
     local docking = level and level.Docking
@@ -43,6 +47,7 @@ local function open(hud, level)
         backdrop:RemoveFromClassList("pause-backdrop--shown")
         return picker.open(root, music, {
             flight = true,
+            title = title(),
             on_close = function() finish(context) end,
             sound = function() game.call(hud, "PlayButton", false) end,
         })
@@ -53,7 +58,7 @@ local function open(hud, level)
     end
     finish(context)
     if not ok then game.log("Flight jukebox: " .. tostring(view)) end
-    game.message(music.text("暂时无法打开点唱机。", "The jukebox is unavailable right now."))
+    game.message(music.text("暂时无法打开舰载音响。", "The ship stereo is unavailable right now."))
 end
 
 local function pressed(key)
@@ -72,7 +77,7 @@ game.patch(navigation, "MenuEntries", function(original, nav, actions)
             local target = target_type.__new()
             target.kind = kind.Device
             target.device = jukebox_action
-            target.name = music.text("点唱机", "Jukebox")
+            target.name = title()
             entries:Add(target)
         end
     end

@@ -8,25 +8,67 @@ local element = game.type(ui .. "VisualElement")
 local label = game.type(ui .. "Label")
 local button = game.type(ui .. "Button")
 local scroll = game.type(ui .. "ScrollView")
+local picking = game.type(ui .. "PickingMode")
 local active
 
 local function show(node, visible)
     game.style(node, { display = visible and "Flex" or "None" })
 end
 
+local function detach(node)
+    if not node.resourcesReleased and node.parent and not node.parent.resourcesReleased then
+        node:RemoveFromHierarchy()
+    end
+end
+
 local function close(state)
-    if not state.picker then return end
-    for _, handle in ipairs(state.picker.handles) do game.off(handle) end
-    state.picker.overlay:RemoveFromHierarchy()
+    local picker = state.picker
+    if not picker then return end
     state.picker = nil
+    for _, handle in ipairs(picker.handles) do pcall(game.off, handle) end
+    detach(picker.overlay)
 end
 
 local function remove()
-    if not active then return end
-    close(active)
-    game.off(active.click)
-    active.button:RemoveFromHierarchy()
+    local state = active
+    if not state then return end
     active = nil
+    close(state)
+    pcall(game.off, state.click)
+    detach(state.button)
+end
+
+local function child_named(parent, name)
+    for i = 0, parent.childCount - 1 do
+        local child = parent:ElementAt(i)
+        if child.name == name then return child end
+    end
+end
+
+local function recruitment_open(root)
+    return child_named(root, "crew-services-recruitment") ~= nil
+end
+
+local function position_launcher(state)
+    local classic = settings.OriginalUi == true
+    local up = classic and 3 or 40
+    local left = classic and 181 or 258
+    local back = child_named(state.safe, "loungeBack")
+    local recruit = child_named(state.safe, "crew-services-recruitment-button")
+    local preceding = recruit or back
+    if recruit then left = classic and 437 or 478 end
+    if preceding then
+        local edge = preceding.layout.xMax
+        if edge > 0 then left = math.max(left, edge + 18) end
+    end
+    local width = state.safe.layout.width
+    if width > 0 and left + (classic and 159 or 200) + 16 > width then
+        left = classic and 5 or 40
+        up = classic and 43 or 115
+    end
+    if state.left == left and state.bottom == up then return end
+    state.left, state.bottom = left, up
+    game.style(state.button, { left = left, bottom = up })
 end
 
 local function add(parent, node, style)
@@ -48,48 +90,89 @@ local function action(state, parent, text, callback, style)
     return node, handle
 end
 
+local function refresh_playback(picker)
+    local status = music.status()
+    if picker.status.text ~= status then picker.status.text = status end
+    local id = music.playing()
+    if picker.playing == id then return end
+    local previous = picker.rows[picker.playing]
+    local current = picker.rows[id]
+    if previous then previous:EnableInClassList("lounge-row--selected", false) end
+    if current then current:EnableInClassList("lounge-row--selected", true) end
+    picker.playing = id
+end
+
 local function open(state)
-    if state.picker or not state.visible then return end
+    if state.picker or not state.visible or recruitment_open(state.root) then return end
     local tracks = music.tracks()
     if #tracks == 0 then return end
     local overlay = add(state.root, element.__new(), {
         position = "Absolute", left = 0, right = 0, top = 0, bottom = 0,
-        alignItems = "Center", justifyContent = "Center", backgroundColor = "#040b148d",
+        alignItems = "Center", justifyContent = "Center", backgroundColor = "#040b14b8",
     })
     overlay.name = "kaamo-music-overlay"
     local panel = add(overlay, element.__new(), {
-        width = "75%", maxWidth = 720, maxHeight = "80%", minHeight = 0,
-        backgroundColor = "#081624", paddingTop = 14, paddingBottom = 14,
-        paddingLeft = 22, paddingRight = 22, borderTopWidth = 3, borderTopColor = "#e7a851",
+        width = "88%", maxWidth = 720, height = "76%", maxHeight = 680, minHeight = 0,
+        backgroundColor = "#0b1927", borderTopWidth = 3, borderTopColor = "#ecab53",
+        borderBottomWidth = 1, borderBottomColor = "#315469", borderLeftWidth = 1,
+        borderLeftColor = "#315469", borderRightWidth = 1, borderRightColor = "#315469",
     })
-    local heading = add(panel, label.__new(music.text("点唱机", "Jukebox")), {
-        fontSize = 29, color = "#fafbff", marginBottom = 8,
+    local header = add(panel, element.__new(), {
+        flexDirection = "Row", alignItems = "Center", justifyContent = "SpaceBetween",
+        paddingLeft = 20, paddingRight = 16, paddingTop = 10, paddingBottom = 8, flexShrink = 0,
+    })
+    local heading = add(header, label.__new(music.text("点唱机", "Jukebox")), {
+        fontSize = 28, color = "#f3f9ff",
     })
     heading:AddToClassList("gof-semibold")
-    local status = add(panel, label.__new(music.status()), {
-        fontSize = 17, color = "#83d8f1", whiteSpace = "Normal", marginBottom = 10,
-    })
-    local list = add(panel, scroll.__new(), { flexShrink = 1, minHeight = 0 })
-    local picker = { overlay = overlay, handles = {}, buttons = {}, status = status }
-    state.picker = picker
-    for _, track in ipairs(tracks) do
-        local node, handle = action(state, list, track.label, function()
-            music.select(track.id)
-            status.text = music.status()
-        end, {
-            minHeight = 42, marginBottom = 3, paddingLeft = 12,
-            unityTextAlign = "MiddleLeft", whiteSpace = "Normal", fontSize = 20,
-        })
-        picker.buttons[#picker.buttons + 1] = node
-        picker.handles[#picker.handles + 1] = handle
-    end
-    local done, handle = action(state, panel, music.text("返回", "Back"), function()
+    local done, handle = action(state, header, music.text("关闭", "Close"), function()
         close(state)
         state.button:Focus()
-    end, { minHeight = 42, marginTop = 10, fontSize = 20 })
-    picker.buttons[#picker.buttons + 1] = done
-    picker.handles[#picker.handles + 1] = handle
-    picker.buttons[1]:Focus()
+    end, { marginTop = 0, marginBottom = 0, minWidth = 88, height = 36, paddingTop = 0,
+        paddingBottom = 0, fontSize = 17, unityTextAlign = "MiddleCenter" })
+    done:AddToClassList("station-button")
+    local status = add(panel, label.__new(music.status()), {
+        fontSize = 17, color = "#87daf1", whiteSpace = "Normal", flexShrink = 0,
+        marginLeft = 20, marginRight = 20, marginBottom = 10,
+    })
+    local list = add(panel, scroll.__new(), {
+        flexGrow = 1, flexShrink = 1, minHeight = 0, paddingLeft = 16, paddingRight = 10,
+        paddingTop = 5, paddingBottom = 10, backgroundColor = "#081420", borderTopWidth = 1, borderTopColor = "#315469",
+    })
+    list.name = "kaamo-music-track-list"
+    local picker = { overlay = overlay, handles = { handle }, buttons = { done }, rows = {}, status = status }
+    state.picker = picker
+    local group
+    for _, track in ipairs(tracks) do
+        if track.group ~= group then
+            group = track.group
+            if group then
+                local heading = add(list, label.__new(group), {
+                    fontSize = 16, color = "#83a7bc", paddingLeft = 12, marginTop = 10, marginBottom = 3, flexShrink = 0,
+                })
+                heading.pickingMode = picking.Ignore
+                heading:AddToClassList("gof-semibold")
+            end
+        end
+        local id = track.id
+        local node, click = action(state, list, track.label, function()
+            music.select(id)
+            refresh_playback(picker)
+        end, {
+            minHeight = 42, flexShrink = 0, marginLeft = 0, marginRight = 5, marginTop = 0,
+            marginBottom = 3, paddingLeft = 12, unityTextAlign = "MiddleLeft", whiteSpace = "Normal", fontSize = 19,
+        })
+        node:AddToClassList("lounge-row")
+        picker.buttons[#picker.buttons + 1] = node
+        picker.handles[#picker.handles + 1] = click
+        picker.rows[id] = node
+    end
+    picker.handles[#picker.handles + 1] = game.uiEvent(overlay, "FocusInEvent", function(event)
+        local target = event.target
+        if target and list:Contains(target) then list:ScrollTo(target) end
+    end)
+    refresh_playback(picker)
+    picker.buttons[2]:Focus()
 end
 
 local function update(menu)
@@ -101,43 +184,37 @@ local function update(menu)
 
     local root = game.field(menu, "root")
     local lounge = game.field(menu, "lounge")
-    if active and (active.root ~= root or active.menu ~= menu or active.lounge ~= lounge) then remove() end
-    if not root or not lounge then return end
+    if active and (active.root ~= root or active.menu ~= menu or active.lounge ~= lounge or active.button.resourcesReleased) then remove() end
+    if not root or root.resourcesReleased or not lounge then return end
     local story = game.field(menu, "storyDialogue")
     local visible = lounge.Active and not lounge.ChatOpen and not level.PlayerDeparting
         and not menu.IsDialogOpen and not game.field(menu, "SystemMenuOpen")
         and not (story and story.IsOpen)
         and not root:ClassListContains("missions-open") and not root:ClassListContains("status-open")
         and not root:ClassListContains("crew-open") and not root:ClassListContains("facility-open")
-        and not root:ClassListContains("station-map-open")
+        and not root:ClassListContains("station-map-open") and not recruitment_open(root)
 
     if not active then
         if not visible then return end
         local safe = game.field(menu, "safeArea")
-        if not safe then return end
-        local state = { menu = menu, root = root, lounge = lounge }
+        if not safe or safe.resourcesReleased then return end
+        local state = { menu = menu, root = root, lounge = lounge, safe = safe }
         state.button, state.click = action(state, safe, "", function() open(state) end)
         state.button.name = "kaamo-music-open"
         state.button:AddToClassList("lounge-back")
         active = state
     end
 
-    local original_layout = settings.OriginalUi == true
-    if original_layout ~= active.original_layout then
-        active.original_layout = original_layout
-        game.style(active.button, { left = original_layout and 174 or 258, bottom = original_layout and 3 or 40 })
-    end
     if visible ~= active.visible then
         active.visible = visible
         if not visible then close(active) end
         show(active.button, visible)
     end
+    if not visible then return end
+    position_launcher(active)
     local text = music.text("点唱机", "Jukebox")
     if active.button.text ~= text then active.button.text = text end
-    if active.picker then
-        local status = music.status()
-        if active.picker.status.text ~= status then active.picker.status.text = status end
-    end
+    if active.picker then refresh_playback(active.picker) end
 end
 
 game.patch(station_menu, "Update", function(original, menu)
@@ -170,4 +247,14 @@ game.patch(station_menu, "OnDestroy", function(original, menu)
     original(menu)
 end)
 
+-- Recruitment can consume StationMenu.Update while its board is open.
+game.on("lateUpdate", function()
+    if active and active.visible and not active.root.resourcesReleased and not active.button.resourcesReleased
+        and recruitment_open(active.root) then
+        close(active)
+        active.visible = false
+        show(active.button, false)
+    end
+end)
+game.on("scene", remove)
 game.on("stop", remove)

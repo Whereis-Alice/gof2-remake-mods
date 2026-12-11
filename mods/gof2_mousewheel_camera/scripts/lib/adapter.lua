@@ -48,6 +48,7 @@ function M.new(game)
     end
     function A.frame() return A.field("UnityEngine.Time","frameCount",0) end
     function A.dt() return A.field("UnityEngine.Time","deltaTime",0) end
+    function A.id(object) return A.call(object,"GetInstanceID") end
     function A.camera()
         local l=level()
         if l==nil then return nil end
@@ -126,9 +127,47 @@ function M.new(game)
         local steps=A.call("GoF2Remake.UI.MouseWheel","Steps",mouse)
         return finite(steps) and steps or 0
     end
-    function A.resetClick()
-        local mouse=A.field("UnityEngine.InputSystem.Mouse","current")
-        return A.field(A.field(mouse,"middleButton"),"wasPressedThisFrame",false)==true
+    -- InputControl exposes a string indexer for child controls. MoonSharp can
+    -- route object[name] to that indexer instead of a property, and the CLR
+    -- KeyNotFoundException escapes Lua pcall. Only use reflected getter methods.
+    function A.controlPressed(control,fresh)
+        return A.call(control,fresh and "get_wasPressedThisFrame" or "get_isPressed")==true
+    end
+    local function keyboardShortcut(keyGetter)
+        local keyboard=A.field("UnityEngine.InputSystem.Keyboard","current")
+        if keyboard==nil then return false end
+        return A.controlPressed(A.call(keyboard,keyGetter),true)
+    end
+    function A.resetClick() return keyboardShortcut("get_homeKey") end
+    function A.statusRequested()
+        local ok,scene=pcall(game.scene)
+        if not ok or scene~="Space" then return false end
+        if A.field("GoF2Remake.Multiplayer.NetChat","Typing",false)
+            or A.field("GoF2Remake.UI.PadKeyboard","TextEntryOpen",false) then return false end
+        local okHud,hud=pcall(game.findOne,"GoF2Remake.UI.FlightHud")
+        if okHud and hud~=nil then
+            local root=A.field(hud,"root")
+            local focused=A.field(A.field(root,"focusController"),"focusedElement")
+            if focused~=nil and A.call("GoF2Remake.UI.TextFieldKeys","InTextField",focused)==true then return false end
+        end
+        return keyboardShortcut("get_f8Key")
+    end
+    function A.blockReason(chase)
+        local ok,mode=pcall(game.multiplayer)
+        if not ok then return "游戏接口不可用" end
+        if mode~="none" then return "仅单人模式启用" end
+        if chase==nil then return "未找到本地追踪镜头" end
+        if A.dt()<=0 or A.field("UnityEngine.Time","timeScale",0)<=0 then return "游戏暂停" end
+        if A.field(chase,"firstPerson",false) then return "驾驶舱视角" end
+        if A.field(chase,"scriptCamera",false) then return "剧情镜头" end
+        if A.field(chase,"follow")~=nil then return "自由观察、炮塔或外部跟随视角" end
+        if not A.field(chase,"enabled",false) then return "原生镜头未启用" end
+        if A.field("GoF2Remake.Flight.Navigation","InputHalted",true)
+            or A.field("GoF2Remake.Flight.Navigation","PressesBlocked",true) then return "菜单、对话或输入保护" end
+        local p=player()
+        if A.field(p,"inputLocked",false) or A.field(p,"externalControl",false) then return "出入港或外部控制" end
+        if optionalUiBlocked(level()) then return "界面或文本框占用输入" end
+        return "其他原生保护条件" 
     end
     function A.profile(chase)
         if chase==nil or A.field(chase,"target")==nil then return nil end

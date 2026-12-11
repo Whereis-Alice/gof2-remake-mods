@@ -11,6 +11,7 @@ function M.new(adapter,config,storage,zoom)
     local C={adapter=A,config=config,storage=storage,ready=false,states={},inputContext=nil,
         time=0,pending=false,lastChange=0,generation=0,errors=0,lastScale=1,inside={}}
     if type(storage.profiles)~="table" then storage.profiles={} end
+    local function identity(chase) return A.id and A.id(chase) or chase end
     function C.active(chase,returningFromLook)
         return C.ready and C.config.enabled~=false and A.allowed(chase,returningFromLook)
     end
@@ -29,7 +30,7 @@ function M.new(adapter,config,storage,zoom)
     end
     function C.resetScene()
         C.generation=C.generation+1
-        for chase,state in pairs(C.states) do pcall(restoreFar,chase,state) end
+        for _,state in pairs(C.states) do pcall(restoreFar,state.chase,state) end
         C.flush(); C.states={}; C.inside={}; C.inputContext=nil
         if A.reset then A.reset() end
     end
@@ -41,15 +42,17 @@ function M.new(adapter,config,storage,zoom)
     local function stateFor(chase)
         local profile=A.profile(chase)
         if type(profile)~="string" then profile="default" end
-        local state=C.states[chase]
+        local key=identity(chase)
+        local state=C.states[key]
         if not state or state.profile~=profile then
             if state then restoreFar(chase,state) end
             local saved=C.config.rememberShips and C.storage.profiles[profile] or nil
             if not finite(saved) or saved<=0 then saved=1 end
             saved=math.max(C.config.minScale,math.min(C.config.maxScale,saved))
-            state={profile=profile,current=saved,goal=saved,baseFar=A.far(chase)}
-            C.states[chase]=state
+            state={profile=profile,current=saved,goal=saved,baseFar=A.far(chase),chase=chase}
+            C.states[key]=state
         end
+        state.chase=chase
         return state
     end
     local function remember(state)
@@ -104,10 +107,12 @@ function M.new(adapter,config,storage,zoom)
         state.appliedFar=A.far(chase)
     end
     function C.wrap(original,chase,advance)
-        if C.inside[chase] then return original(chase) end
+        local key=identity(chase)
+        C.lastCallbackFrame=A.frame()
+        if C.inside[key] then return original(chase) end
         local returningFromLook=advance==false
         if not C.active(chase,returningFromLook) then
-            pcall(restoreFar,chase,C.states[chase])
+            pcall(restoreFar,chase,C.states[key])
             return original(chase)
         end
         local base,look=A.offset(chase),A.look(chase)
@@ -122,7 +127,10 @@ function M.new(adapter,config,storage,zoom)
             if finite(dt) and dt>0 then
                 C.time=C.time+math.min(dt,0.25)
                 local steps=A.rawWheel()
-                local reset=C.config.resetOnMiddleClick and A.resetClick()
+                local resetEnabled=C.config.resetOnShortcut
+                if resetEnabled==nil then resetEnabled=C.config.resetOnMiddleClick end
+                local reset=resetEnabled and A.resetClick()
+                C.lastWheel=steps
                 if reset then state.goal=math.max(minimum,1); remember(state)
                 elseif finite(steps) and steps~=0 then
                     state.goal=math.max(minimum,zoom.step(state.goal,steps,C.config)); remember(state)
@@ -143,15 +151,16 @@ function M.new(adapter,config,storage,zoom)
         end
         -- Large mod ships expose float32 rounding far above an absolute epsilon.
         local appliedActual=A.offset(chase)
-        C.inside[chase]=true
+        C.inside[key]=true
         local result=table.pack(pcall(original,chase))
-        C.inside[chase]=nil
+        C.inside[key]=nil
         -- Native/mod writes performed inside the original are retained.
         if same(A.offset(chase),appliedActual) then
             local ok,restoreError=pcall(A.setOffset,chase,base)
             if not ok then C.fail(restoreError) end
         end
         if not result[1] then pcall(restoreFar,chase,state); error(result[2]) end
+        C.lastCameraFrame=A.frame()
         if C.generation==generation and C.active(chase,returningFromLook) then
             local ok,farError=pcall(farther,chase,state,offset,hull)
             if not ok then C.fail(farError) end

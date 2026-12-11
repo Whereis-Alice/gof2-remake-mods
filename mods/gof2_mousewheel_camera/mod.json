@@ -1,10 +1,10 @@
 {
   "id": "gof2_mousewheel_camera",
   "name": "GoF2 Re 滚轮自由镜头",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "狐狸",
   "description": {
-    "zh": "在单人飞行的主追踪视角中，用鼠标滚轮平滑拉近或拉远镜头，改善大型及模组舰船占据视野的问题。以舰船原有镜头位置与观察点为基准，保留观察方向，按舰型记忆倍率并自动调整远裁剪。中键点击重置。原生自由观察、驾驶舱、炮塔及剧情镜头保留原有控制。",
-    "en": "Smooth mouse-wheel camera distance control for the main chase view in single-player flight, including the EVERSPACE 2 chase camera. Builds on each ship's native camera position and look point, remembers zoom by ship type and adjusts the far clip. Middle-click resets. Native free look, cockpit, turrets and cinematic cameras keep their controls."
+    "zh": "在单人飞行的主追踪视角中，用鼠标滚轮平滑拉近或拉远镜头，改善大型及模组舰船占据视野的问题。以原生镜头位置与观察点为基准，按舰型记忆倍率并自动调整远裁剪。Home 重置，F8 查看状态。原生自由观察、驾驶舱、炮塔及剧情镜头保留原有控制。",
+    "en": "Smooth mouse-wheel chase-camera distance in single-player flight, including the EVERSPACE 2 chase camera. Preserves native framing, remembers zoom by ship type and adjusts the far clip. Home resets; F8 displays status. Native free look, cockpit, turrets and cinematic cameras keep their controls."
   }
 }

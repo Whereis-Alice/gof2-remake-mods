@@ -22,6 +22,8 @@ local function run(Adapter)
         f.photo={Active=false}; f.pause={IsOpen=false,Photo=f.photo}
         f.hud={root={focusController={}},_private={pauseMenu=f.pause}}
         f.mouse={middleButton={wasPressedThisFrame=false}}
+        f.keyboard={leftCtrlKey={isPressed=false},rightCtrlKey={isPressed=false},
+            homeKey={wasPressedThisFrame=false},f8Key={wasPressedThisFrame=false}}
         f.bounds={center=vector(3,4,5),extents=vector(20,10,30)}
         f.ship={name="Large Mod Ship",armor=600}; f.db={}
         f.types={
@@ -32,7 +34,8 @@ local function run(Adapter)
             ["GoF2Remake.Multiplayer.NetChat"]={Typing=false,JustStopped=false},
             ["GoF2Remake.Data.Session"]={ShipIndex=73},
             ["GoF2Remake.Data.Database"]={Shared=f.db},
-            ["UnityEngine.InputSystem.Mouse"]={current=f.mouse}}
+            ["UnityEngine.InputSystem.Mouse"]={current=f.mouse},
+            ["UnityEngine.InputSystem.Keyboard"]={current=f.keyboard}}
         local game={}
         function game.multiplayer() return f.mode end
         function game.scene() return f.scene end
@@ -54,6 +57,12 @@ local function run(Adapter)
         end
         function game.call(object,method,...)
             local args={...}
+            local getter=method:match("^get_(.+)$")
+            if getter and type(object)=="table" then
+                local props=rawget(object,"_getterValues") or object
+                local value=rawget(props,getter)
+                if value~=nil then return value end
+            end
             if method=="GetInstanceID" then return type(object)=="table" and object.id or nil end
             if object=="GoF2Remake.UI.MouseWheel" and method=="Steps" then
                 f.lastMouse=args[1]; f.wheelCalls=(f.wheelCalls or 0)+1; return f.wheel
@@ -114,8 +123,37 @@ local function run(Adapter)
     f.types["UnityEngine.InputSystem.Mouse"].current=nil
     check(A.rawWheel()==0 and not A.resetClick(),"no mouse needs no fabricated input")
     f.types["UnityEngine.InputSystem.Mouse"].current=f.mouse
-    check(not A.resetClick(),"middle reset requires a fresh press")
-    f.mouse.middleButton.wasPressedThisFrame=true; check(A.resetClick(),"middle reset edge")
+    check(not A.resetClick(),"shortcut reset requires a fresh Home press")
+    f.keyboard.homeKey.wasPressedThisFrame=true
+    check(A.resetClick(),"Home reset edge does not require a flight-control modifier")
+    f.keyboard.homeKey.wasPressedThisFrame=false
+    check(not A.resetClick(),"held Home does not repeat reset")
+    f.keyboard.leftCtrlKey.isPressed=false; f.keyboard.rightCtrlKey.isPressed=false
+    f.keyboard.homeKey.wasPressedThisFrame=true
+    check(A.resetClick(),"Home works with both Ctrl keys released")
+    f.keyboard.f8Key.wasPressedThisFrame=true
+    check(A.statusRequested(),"F8 opens single-player status without a flight-control modifier")
+    f.types["GoF2Remake.Multiplayer.NetChat"].Typing=true
+    check(not A.statusRequested(),"status shortcut does not interrupt text entry")
+    f.types["GoF2Remake.Multiplayer.NetChat"].Typing=false
+    f.types["GoF2Remake.Flight.GameControls"].BlocksMenus=true
+    f.types["UnityEngine.Time"].deltaTime=0
+    check(A.statusRequested(),"F8 can diagnose blocked or paused flight")
+    f.hud.root.focusController.focusedElement={}; f.text=true
+    check(not A.statusRequested(),"F8 does not interrupt another UI text field")
+    f.hud.root.focusController.focusedElement=nil; f.text=false
+    f.types["GoF2Remake.Flight.GameControls"].BlocksMenus=false
+    f.types["UnityEngine.Time"].deltaTime=f.dt
+    f.scene="Station"; check(not A.statusRequested(),"status shortcut belongs to flight")
+    f.scene="Space"
+    local indexed=0
+    local control=setmetatable({_getterValues={isPressed=true,wasPressedThisFrame=true}},
+        {__index=function(_,key) indexed=indexed+1; error("Cannot find control '"..key.."' as child of Button") end})
+    check(A.controlPressed(control,true) and A.controlPressed(control,false),"InputControl states use reflected getters")
+    check(indexed==0,"InputControl property checks never enter the child-control indexer")
+    f.keyboard.homeKey=control; f.keyboard.leftCtrlKey=control
+    check(A.resetClick() and indexed==0,"shortcut uses getter-only controls end to end")
+    check(A.id(f.chase)==3,"camera identity comes from Unity instance id")
     check(A.profile(f.chase)=="73:Large Mod Ship" and f.lastShip==73,"profile uses actual ship index and name")
     f.ship.key="fleet:capital"; check(A.profile(f.chase)=="fleet:capital","content key wins when a build exposes it")
     f.ship.key=nil; f.types["GoF2Remake.Data.Session"].ShipIndex=nil

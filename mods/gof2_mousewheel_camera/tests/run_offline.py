@@ -19,7 +19,7 @@ def main() -> None:
     manifest = json.loads((root / "mod.json").read_text(encoding="utf-8-sig"))
     assert manifest["id"] == "gof2_mousewheel_camera"
     assert manifest["name"] == "GoF2 Re 滚轮自由镜头"
-    assert manifest["version"] == "1.0.0"
+    assert manifest["version"] == "1.0.1"
     settings = json.loads((root / "data/settings.json").read_text(encoding="utf-8-sig"))
     assert 0 < settings["minScale"] <= 1 <= settings["maxScale"] <= 100
     lua = LuaRuntime(unpack_returned_tuples=True)

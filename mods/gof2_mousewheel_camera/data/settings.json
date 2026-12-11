@@ -5,5 +5,5 @@
   "maxScale": 12,
   "smoothRate": 10,
   "rememberShips": true,
-  "resetOnMiddleClick": true
+  "resetOnShortcut": true
 }

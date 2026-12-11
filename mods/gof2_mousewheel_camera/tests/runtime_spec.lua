@@ -354,6 +354,30 @@ local function run(Camera,zoom,mainSource)
     f.storage.profiles["stock:1"]=3; f.middleClick=true; f.tick(1,0)
     near(f.C.states[f.chase].goal,3,"disabled middle-click reset retains distance")
 
+    -- Different Lua wrappers can represent the same Unity camera. State must
+    -- follow its Unity instance id rather than the wrapper table identity.
+    f=fixture({rememberShips=false})
+    f.chase.instanceId=77
+    function f.A.id(object) return object.instanceId end
+    function f.A.allowed(object) return object.instanceId==77 end
+    function f.A.profile() return "stock:1" end
+    function f.A.offset() return copy(f.chase.offset) end
+    function f.A.look() return copy(f.chase.look) end
+    function f.A.hull() return f.chase.hull end
+    function f.A.far() return f.chase.far end
+    function f.A.setOffset(_,offset) f.chase.offset=copy(offset) end
+    function f.A.setFar(_,far) f.chase.far=far end
+    local wrapper1,wrapper2={instanceId=77},{instanceId=77}
+    f.wheelSteps=-1
+    f.C.wrap(function() end,wrapper1,true)
+    local firstGoal=f.C.states[77].goal
+    f.frame=2
+    f.C.wrap(function() end,wrapper2,true)
+    near(f.C.states[77].goal,zoom.step(firstGoal,-1,f.config),"new wrapper retains the same camera zoom state")
+    local states=0; for _ in pairs(f.C.states) do states=states+1 end
+    check(states==1 and f.C.states[77].chase==wrapper2,"one Unity id keeps one live camera state")
+    check(eq(f.chase.offset,v(0,10,-100)),"wrapper replacement still restores the native offset")
+
     if mainSource then
         local function loadMain(f,failMethod)
             local previousGame=_G.game
@@ -447,6 +471,31 @@ local function run(Camera,zoom,mainSource)
         check(next(f.mainCamera.states)==nil and f.resets>0,"main scene callback clears camera caches")
         main.invoke(main.events.stop)
         check(not f.mainCamera.ready,"main stop callback disables zoom")
+
+        f=fixture(); main=loadMain(f)
+        f.A.notice=function(text) f.lastNotice=text end
+        f.A.statusRequested=function() return true end
+        f.A.blockReason=function() return "测试输入保护" end
+        f.paused=true
+        main.invoke(main.events.update)
+        check(f.lastNotice and f.lastNotice:find("1.0.1",1,true),"single-player status shortcut displays this build")
+        check(f.lastNotice:find("测试输入保护",1,true),"status shortcut displays the actual blocking condition")
+
+        f=fixture(); main=loadMain(f)
+        f.A.notice=function(text) f.lastNotice=text end
+        f.A.resetClick=function() error("synthetic wrapped getter failure") end
+        late=main.hooks["GoF2Remake.Flight.ChaseCamera.LateUpdate"]
+        main.invoke(late,f.original,f.chase)
+        check(f.nativeCalls==1,"pre-placement failure falls back to native once")
+        check(not f.mainCamera.ready and f.mainCamera.errors>0,"wrapper failure explicitly disables interception")
+        check(f.lastNotice and f.lastNotice:find("F8",1,true),"failure has a single-player diagnostic hint")
+        read=main.hooks["GoF2Remake.Flight.ShipController.ReadInput"]
+        wheel=main.hooks["GoF2Remake.UI.MouseWheel.Steps"]
+        passed=main.invoke(read,function()
+            return wheel(function() return -0.5 end,"mouse")
+        end,f.ship)
+        near(passed,-0.5,"after failure the wheel is no longer swallowed by an inactive camera")
+        check(eq(f.chase.offset,v(0,10,-100)),"failed camera guard leaves the native offset intact")
 
         for _,method in ipairs({"ReadInput","Steps","LateUpdate","Snap"}) do
             f=fixture()

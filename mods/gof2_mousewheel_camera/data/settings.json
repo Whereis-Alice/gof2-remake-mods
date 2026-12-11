@@ -1,0 +1,9 @@
+{
+  "enabled": true,
+  "scrollSensitivity": 0.12,
+  "minScale": 0.35,
+  "maxScale": 12,
+  "smoothRate": 10,
+  "rememberShips": true,
+  "resetOnMiddleClick": true
+}

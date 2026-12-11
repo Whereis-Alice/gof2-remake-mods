@@ -108,12 +108,12 @@ local function play(source, clip, loop)
     if clip then source:Play() end
 end
 
-local function soundtrack_clip(state, track)
+local function soundtrack_clip(station, track)
     local ok, clip = pcall(function() return audio_index.Clip(track.clip) end)
     if ok and clip then return clip end
     -- An older/missing audio index can still play the station scene's seven direct references.
-    if track.station_index then
-        local found, station_clips = pcall(game.field, state.level, "music")
+    if station and track.station_index then
+        local found, station_clips = pcall(game.field, station, "music")
         if found and station_clips then return station_clips[track.station_index] end
     end
 end
@@ -131,9 +131,8 @@ local function select_track(state, id, remember)
     end
 
     local function apply(clip)
-        if current ~= state or state.request ~= request then return end
-        local station = level()
-        if station ~= state.level or station.PlayerDeparting then
+        if state.request ~= request then return end
+        if not state.available() then
             state.pending = nil
             return
         end
@@ -142,12 +141,13 @@ local function select_track(state, id, remember)
             state.error = text("无法播放：", "Could not play: ") .. label(track)
             return
         end
-        local loop = track ~= default_track or state.original_loop
-        play(state.source, clip, loop)
-        state.applied = track ~= default_track and clip or nil
+        if not state.apply(clip) then
+            state.error = text("无法播放：", "Could not play: ") .. label(track)
+            return
+        end
         state.playing = track
-        if remember and game.config.track ~= id then
-            game.config.track = id
+        if remember and game.config[state.preference] ~= id then
+            game.config[state.preference] = id
             game.saveConfig()
         end
     end
@@ -157,27 +157,66 @@ local function select_track(state, id, remember)
         local ok, found = pcall(game.sound, track.file, apply)
         if not ok or found == false then apply(nil) end
     elseif track == default_track then
-        apply(state.original_clip)
+        apply(nil)
     else
-        apply(soundtrack_clip(state, track))
+        apply(soundtrack_clip(state.station, track))
     end
 end
 
+local function catalog()
+    local result = {}
+    for _, track in ipairs(tracks) do
+        result[#result + 1] = { id = track.id, label = label(track), group = track.group and label(track.group) }
+    end
+    return result
+end
+
+local function status(state)
+    if not state then return "" end
+    if state.pending then return text("正在加载：", "Loading: ") .. label(state.pending) end
+    local playing = text("正在播放：", "Now playing: ") .. label(state.playing)
+    if state.error then return state.error .. "\n" .. playing end
+    return playing
+end
+
+local function restore(state)
+    local saved = game.config[state.preference]
+    if type(saved) == "string" and saved ~= default_track.id then select_track(state, saved, false) end
+end
+
+local function new_player(preference, available, apply)
+    local state = { preference = preference, available = available, apply = apply, playing = default_track }
+    return {
+        tracks = catalog,
+        playing = function() return state.playing.id end,
+        status = function() return status(state) end,
+        select = function(id) select_track(state, id, true) end,
+        restore = function() restore(state) end,
+        cancel = function() state.request = nil end,
+    }
+end
+
 local function refresh(station)
-    if current and current.level == station then return current end
+    if current and current.station == station then return current end
     current = nil
     if not station or station.PlayerDeparting or not station.musicSource then return nil end
     local source = station.musicSource
     local state = {
-        level = station,
+        station = station,
         source = source,
         original_clip = source.clip,
         original_loop = source.loop,
+        preference = "track",
         playing = default_track,
     }
+    state.available = function() return current == state and level() == station and not station.PlayerDeparting end
+    state.apply = function(clip)
+        play(source, clip or state.original_clip, clip ~= nil or state.original_loop)
+        state.applied = clip
+        return true
+    end
     current = state
-    local saved = game.config.track
-    if type(saved) == "string" and saved ~= default_track.id then select_track(state, saved, false) end
+    restore(state)
     return state
 end
 
@@ -193,7 +232,7 @@ game.on("stop", function()
     if not state or not state.applied then return end
     -- Unity may already have destroyed the scene objects when the script driver stops.
     pcall(function()
-        if level() == state.level and state.source.clip == state.applied then
+        if level() == state.station and state.source.clip == state.applied then
             play(state.source, state.original_clip, state.original_loop)
         end
     end)
@@ -203,28 +242,17 @@ KaamoMusic = {
     level = level,
     text = text,
     tracks = function()
-        local state = refresh(level())
-        local result = {}
-        for _, track in ipairs(state and tracks or {}) do
-            result[#result + 1] = { id = track.id, label = label(track), group = track.group and label(track.group) }
-        end
-        return result
+        return refresh(level()) and catalog() or {}
     end,
     playing = function()
         return current and current.playing.id
     end,
-    status = function()
-        local state = current
-        if not state then return "" end
-        if state.pending then return text("正在加载：", "Loading: ") .. label(state.pending) end
-        local playing = text("正在播放：", "Now playing: ") .. label(state.playing)
-        if state.error then return state.error .. "\n" .. playing end
-        return playing
-    end,
+    status = function() return status(current) end,
     select = function(id)
         local station = level()
         if not station or station.PlayerDeparting then return end
         local state = refresh(station)
         if state then select_track(state, id, true) end
     end,
+    new_player = new_player,
 }

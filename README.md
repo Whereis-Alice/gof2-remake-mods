@@ -4,7 +4,7 @@
 
 | 模组 | 版本 | 功能 | 下载与说明 |
 | --- | --- | --- | --- |
-| GoF2 Re 卡莫点唱机 | 1.1.0 | 在卡莫酒吧选择本体和 DLC 的 35 首原声或自定义曲目，进站时沿用上次选曲。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.10.0/GoF2.Re.1.1.0.zip) · [使用说明](mods/gof2_kaamo_music/README.md) |
+| GoF2 Re 卡莫点唱机 | 1.2.0 | 在卡莫酒吧或飞行中的「行动」菜单选择 35 首内置原声或自定义曲目，可恢复游戏默认配乐。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.11.0/GoF2.Re.1.2.0.zip) · [使用说明](mods/gof2_kaamo_music/README.md) |
 | GoF2 Re 卡莫扩展改装 | 1.3.1 | 在卡莫酒吧找三名技师加装主武器、副武器和炮塔槽。原版的四项卡莫改装最多叠至 15 级。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.1/GoF2.Re.1.3.1.zip) · [使用说明](mods/gof2_kaamo_workshop/README.md) |
 | GoF2 Re 相位货运设备 | 2.2.1 | 飞行中或停靠时可寄存货物，停靠后可取回。点物品就能在转运界面查看原版属性和说明。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.1/GoF2.Re.2.2.1.zip) · [使用说明](mods/gof2_phase_cargo/README.md) |
 | GoF2 Re 无限机组 | 2.1.6 | 长期船员与手动出战名额均不限人数。卡莫为船员换舰时可保留旧舰，或出售舰体并保留装备。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.2/GoF2.Re.2.1.6.zip) · [使用说明](mods/crew_unlimited/README.md) |
@@ -21,7 +21,7 @@
 
 ## 游戏内入口
 
-- **GoF2 Re 卡莫点唱机**。停靠卡莫后进入酒吧，点击「点唱机」。自定义音乐的安装方法见使用说明。
+- **GoF2 Re 卡莫点唱机**。停靠卡莫后在酒吧点击「点唱机」，飞行中打开「行动 → 点唱机」。两个入口各自记住上一次选曲，自定义音乐的安装方法见使用说明。
 - **GoF2 Re 卡莫扩展改装**。购买卡莫俱乐部并推进到原版技师出现后，到酒吧找凯拉·温、鲁克特或萨里克·纳尔。每次加一个槽，主武器和副武器各最多加四个，炮塔最多加三个。
 - **GoF2 Re 相位货运设备**。购买卡莫俱乐部后，可前往沃尔夫-赖泽星系的赛诺姆（Thynome），在机库商店购买「盲点」和「回声」。停靠时用机库底部的设备图标，飞行中从「行动」菜单选择「盲点」。每批转运成功后消耗一个能量元。
 

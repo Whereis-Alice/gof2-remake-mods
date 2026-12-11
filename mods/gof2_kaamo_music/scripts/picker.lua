@@ -25,8 +25,7 @@ local function close(state)
     local picker = state.picker
     if not picker then return end
     state.picker = nil
-    for _, handle in ipairs(picker.handles) do pcall(game.off, handle) end
-    detach(picker.overlay)
+    picker.close()
 end
 
 local function remove()
@@ -77,40 +76,60 @@ local function add(parent, node, style)
     return node
 end
 
-local function action(state, parent, text, callback, style)
+local function action(parent, text, callback, style)
     local node = button.__new()
     node.text = text
     node:AddToClassList("gof-semibold")
     add(parent, node, style)
-    local handle = game.listen(node, "clicked", function()
-        if active ~= state then return end
-        state.menu:PlayRelease()
-        callback()
-    end)
+    local handle = game.listen(node, "clicked", callback)
     return node, handle
 end
 
-local function refresh_playback(picker)
-    local status = music.status()
+local function refresh_playback(picker, playback)
+    local status = playback.status()
     if picker.status.text ~= status then picker.status.text = status end
-    local id = music.playing()
+    local id = playback.playing()
     if picker.playing == id then return end
     local previous = picker.rows[picker.playing]
     local current = picker.rows[id]
     if previous then previous:EnableInClassList("lounge-row--selected", false) end
     if current then current:EnableInClassList("lounge-row--selected", true) end
+    if picker.flight then
+        if previous then game.style(previous, { borderLeftColor = "#1f4055" }) end
+        if current then game.style(current, { borderLeftColor = "#f0aa52" }) end
+    end
     picker.playing = id
 end
 
-local function open(state)
-    if state.picker or not state.visible or recruitment_open(state.root) then return end
-    local tracks = music.tracks()
+local function open_picker(root, playback, options)
+    local tracks = playback.tracks()
     if #tracks == 0 then return end
-    local overlay = add(state.root, element.__new(), {
+    local overlay = add(root, element.__new(), {
         position = "Absolute", left = 0, right = 0, top = 0, bottom = 0,
         alignItems = "Center", justifyContent = "Center", backgroundColor = "#040b14b8",
     })
     overlay.name = "kaamo-music-overlay"
+    local live = true
+    local picker = { element = overlay, handles = {}, buttons = {}, rows = {}, controls = {}, flight = options.flight }
+    local function close_picker()
+        if not live then return end
+        live = false
+        for _, handle in ipairs(picker.handles) do pcall(game.off, handle) end
+        detach(overlay)
+        if options.on_close then options.on_close() end
+    end
+    local function add_control(parent, caption, callback, style)
+        local invoke = function()
+            if not live then return end
+            if options.sound then options.sound() end
+            callback()
+        end
+        local node, handle = action(parent, caption, invoke, style)
+        picker.buttons[#picker.buttons + 1] = node
+        picker.controls[node] = invoke
+        picker.handles[#picker.handles + 1] = handle
+        return node
+    end
     local panel = add(overlay, element.__new(), {
         width = "88%", maxWidth = 720, height = "76%", maxHeight = 680, minHeight = 0,
         backgroundColor = "#0b1927", borderTopWidth = 3, borderTopColor = "#ecab53",
@@ -125,13 +144,11 @@ local function open(state)
         fontSize = 28, color = "#f3f9ff",
     })
     heading:AddToClassList("gof-semibold")
-    local done, handle = action(state, header, music.text("关闭", "Close"), function()
-        close(state)
-        state.button:Focus()
-    end, { marginTop = 0, marginBottom = 0, minWidth = 88, height = 36, paddingTop = 0,
+    local done = add_control(header, music.text("关闭", "Close"), close_picker,
+        { marginTop = 0, marginBottom = 0, minWidth = 88, height = 36, paddingTop = 0,
         paddingBottom = 0, fontSize = 17, unityTextAlign = "MiddleCenter" })
     done:AddToClassList("station-button")
-    local status = add(panel, label.__new(music.status()), {
+    picker.status = add(panel, label.__new(playback.status()), {
         fontSize = 17, color = "#87daf1", whiteSpace = "Normal", flexShrink = 0,
         marginLeft = 20, marginRight = 20, marginBottom = 10,
     })
@@ -140,8 +157,6 @@ local function open(state)
         paddingTop = 5, paddingBottom = 10, backgroundColor = "#081420", borderTopWidth = 1, borderTopColor = "#315469",
     })
     list.name = "kaamo-music-track-list"
-    local picker = { overlay = overlay, handles = { handle }, buttons = { done }, rows = {}, status = status }
-    state.picker = picker
     local group
     for _, track in ipairs(tracks) do
         if track.group ~= group then
@@ -155,24 +170,70 @@ local function open(state)
             end
         end
         local id = track.id
-        local node, click = action(state, list, track.label, function()
-            music.select(id)
-            refresh_playback(picker)
+        local node = add_control(list, track.label, function()
+            playback.select(id)
+            refresh_playback(picker, playback)
         end, {
             minHeight = 42, flexShrink = 0, marginLeft = 0, marginRight = 5, marginTop = 0,
             marginBottom = 3, paddingLeft = 12, unityTextAlign = "MiddleLeft", whiteSpace = "Normal", fontSize = 19,
         })
         node:AddToClassList("lounge-row")
-        picker.buttons[#picker.buttons + 1] = node
-        picker.handles[#picker.handles + 1] = click
         picker.rows[id] = node
+    end
+    local focused = 2
+    if options.flight then
+        for _, node in ipairs(picker.buttons) do
+            game.style(node, { backgroundColor = "#102536", color = "#ddecf5", backgroundImage = "None",
+                borderTopWidth = 0, borderRightWidth = 0, borderBottomWidth = 0,
+                borderLeftWidth = 3, borderLeftColor = "#1f4055" })
+        end
+    end
+    local function sync_focus(index)
+        if options.flight then
+            game.style(picker.buttons[focused], { backgroundColor = "#102536" })
+            game.style(picker.buttons[index], { backgroundColor = "#20475e" })
+        end
+        focused = index
     end
     picker.handles[#picker.handles + 1] = game.uiEvent(overlay, "FocusInEvent", function(event)
         local target = event.target
-        if target and list:Contains(target) then list:ScrollTo(target) end
+        for index, node in ipairs(picker.buttons) do
+            if target == node then
+                sync_focus(index)
+                if node ~= done then list:ScrollTo(node) end
+                break
+            end
+        end
     end)
-    refresh_playback(picker)
+    picker.close = close_picker
+    picker.refresh = function() if live then refresh_playback(picker, playback) end end
+    picker.step = function(delta)
+        if not live then return end
+        local next_index = math.max(1, math.min(#picker.buttons, focused + delta))
+        local node = picker.buttons[next_index]
+        sync_focus(next_index)
+        node:Focus()
+        if node ~= done then list:ScrollTo(node) end
+    end
+    picker.activate = function() if live then picker.controls[picker.buttons[focused]]() end end
+    picker.refresh()
+    sync_focus(2)
     picker.buttons[2]:Focus()
+    return picker
+end
+
+KaamoMusicPicker = { open = open_picker }
+
+local function open(state)
+    if state.picker or not state.visible or recruitment_open(state.root) then return end
+    state.picker = open_picker(state.root, music, {
+        sound = function() state.menu:PlayRelease() end,
+        on_close = function()
+            local focus = state.picker ~= nil
+            state.picker = nil
+            if focus and not state.button.resourcesReleased then state.button:Focus() end
+        end,
+    })
 end
 
 local function update(menu)
@@ -199,7 +260,11 @@ local function update(menu)
         local safe = game.field(menu, "safeArea")
         if not safe or safe.resourcesReleased then return end
         local state = { menu = menu, root = root, lounge = lounge, safe = safe }
-        state.button, state.click = action(state, safe, "", function() open(state) end)
+        state.button, state.click = action(safe, "", function()
+            if active ~= state then return end
+            state.menu:PlayRelease()
+            open(state)
+        end)
         state.button.name = "kaamo-music-open"
         state.button:AddToClassList("lounge-back")
         active = state
@@ -214,7 +279,7 @@ local function update(menu)
     position_launcher(active)
     local text = music.text("点唱机", "Jukebox")
     if active.button.text ~= text then active.button.text = text end
-    if active.picker then refresh_playback(active.picker) end
+    if active.picker then active.picker.refresh() end
 end
 
 game.patch(station_menu, "Update", function(original, menu)

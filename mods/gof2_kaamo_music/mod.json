@@ -1,10 +1,10 @@
 {
   "id": "gof2_kaamo_music",
   "name": "GoF2 Re 卡莫点唱机",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "狐狸",
   "description": {
-    "zh": "在单人游戏的卡莫酒吧播放《浴火银河 2》本体和 DLC 的内置原声，或选择自己加入的音频。曲目在卡莫站内循环，下次停靠时沿用上次的选择。",
-    "en": "Play built-in Galaxy on Fire 2 and DLC music at the Kaamo Club lounge in single player, or add your own audio files. The selected track loops while docked and is remembered between visits."
+    "zh": "在单人游戏的卡莫酒吧或飞行中的「行动」菜单点歌。从 35 首内置原声和自定义曲目中自由选择，也可随时恢复游戏默认配乐。",
+    "en": "Play any of 35 built-in tracks or your own music at the Kaamo Club lounge or from the Actions menu in flight. Restore the game's soundtrack at any time. Single player only."
   }
 }

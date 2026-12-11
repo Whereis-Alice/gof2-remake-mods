@@ -1,0 +1,45 @@
+{
+  "note": "Upstream MoonSharp DLL, Reflection access, exact protect shape and upstream recycled-coroutine entry. Synthetic callback frequencies, no Unity physics/game launched. Omits game sandbox/type checks, full native/runtime and out/ref return coercion; lower-bound bridge costs, not game FPS.",
+  "rows": [
+    {
+      "scenario": "new_four_patch_idle_frame",
+      "frames": 100,
+      "msPerFrame": 0.033466,
+      "patchCallsPerFrame": 3,
+      "reflectionFieldsPerFrame": 0,
+      "allocatedBytesPerFrame": 24048
+    },
+    {
+      "scenario": "empty_native_methods",
+      "frames": 100,
+      "msPerFrame": 0.17097,
+      "patchCallsPerFrame": 18,
+      "reflectionFieldsPerFrame": 0,
+      "allocatedBytesPerFrame": 144288
+    },
+    {
+      "scenario": "no_contact_200_smep",
+      "frames": 100,
+      "msPerFrame": 2.339794,
+      "patchCallsPerFrame": 218,
+      "reflectionFieldsPerFrame": 0,
+      "allocatedBytesPerFrame": 1747488
+    },
+    {
+      "scenario": "8_hull_shapes_32_stale_slots",
+      "frames": 100,
+      "msPerFrame": 1.22299,
+      "patchCallsPerFrame": 18,
+      "reflectionFieldsPerFrame": 520,
+      "allocatedBytesPerFrame": 547053
+    },
+    {
+      "scenario": "dense_8_hull_shapes_and_sweeps",
+      "frames": 100,
+      "msPerFrame": 5.988912,
+      "patchCallsPerFrame": 666,
+      "reflectionFieldsPerFrame": 1160,
+      "allocatedBytesPerFrame": 6070870
+    }
+  ]
+}

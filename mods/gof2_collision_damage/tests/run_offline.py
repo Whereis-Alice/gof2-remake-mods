@@ -19,7 +19,7 @@ def main() -> None:
     manifest = json.loads((root / "mod.json").read_text(encoding="utf-8-sig"))
     assert manifest["id"] == "gof2_collision_damage"
     assert manifest["name"] == "GoF2 Re 敌我碰撞伤害"
-    assert manifest["version"] == "1.0.1"
+    assert manifest["version"] == "1.0.2"
     defaults = json.loads((root / "data/settings.json").read_text(encoding="utf-8-sig"))
     assert defaults["maxDamageFraction"] <= 0.5
     lua = LuaRuntime(unpack_returned_tuples=True)

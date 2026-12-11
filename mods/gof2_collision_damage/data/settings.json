@@ -1,7 +1,7 @@
 {
   "enabled": true,
   "minSpeed": 10,
-  "damageDivisor": 500,
+  "damageDivisor": 250,
   "exponent": 1.5,
   "maxDamageFraction": 0.5,
   "referenceSize": 20,
@@ -9,13 +9,11 @@
   "maxMass": 4,
   "graceSeconds": 0.5,
   "releaseSeconds": 0.12,
-  "activeRangeMeters": 2500,
-  "maxSweepMeters": 300,
   "teleportSpeedMps": 3000,
-  "separationSkinMeters": 0.02,
-  "maxCorrectionMeters": 100,
   "massOverrides": {},
   "debug": false,
-  "maxCandidates": 8,
-  "maxNativeTests": 16
+  "maxCandidates": 4,
+  "maxNativeTests": 16,
+  "refreshSeconds": 0.25,
+  "contactSkinMeters": 0.12
 }

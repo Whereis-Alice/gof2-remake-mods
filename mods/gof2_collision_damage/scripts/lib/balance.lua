@@ -25,7 +25,7 @@ function M.sanitizeConfig(config)
     if type(config) ~= "table" then config = {} end
     return {
         minSpeed = setting(config, "minSpeed", 10, 5, 50),
-        damageDivisor = setting(config, "damageDivisor", 500, 200, 1000),
+        damageDivisor = setting(config, "damageDivisor", 250, 200, 1000),
         exponent = setting(config, "exponent", 1.5, 1, 2),
         maxDamageFraction = setting(config, "maxDamageFraction", 0.5, 0.01, 0.5),
         referenceSize = setting(config, "referenceSize", 20, 5, 100),
@@ -44,18 +44,18 @@ local function baseHull(value)
     return value
 end
 
-local function damage(speedLoss, hull, config)
-    if hull == 0 or speedLoss <= 0 then return 0 end
+local function damage(speedLoss, sharedHull, cap, config)
+    if sharedHull == 0 or cap == 0 or speedLoss <= 0 then return 0 end
     local fraction = (speedLoss / config.damageDivisor) ^ config.exponent
-    -- The power may overflow for an extreme but finite speed: the cap is
-    -- applied before multiplying the hull, so the returned damage stays finite.
-    fraction = math.min(config.maxDamageFraction, fraction)
-    return hull * fraction
+    -- Clamp before multiplication: neither extreme mod HP nor a finite but
+    -- enormous speed can overflow into an unbounded damage request.
+    fraction = math.min(cap / sharedHull, fraction)
+    return math.min(cap, sharedHull * fraction)
 end
 
 -- Use the closing speed projected onto the A -> B contact normal, before
 -- either ship is pushed out. No extra booster multiplier belongs here.
--- Unknown hull strength returns zero for that side; unknown weight uses 1.
+-- Both structural baselines must be known; unknown weight uses 1.
 function M.calculate(relativeNormalSpeed, massA, massB, baseHullA, baseHullB, config)
     config = M.sanitizeConfig(config)
     if not finite(relativeNormalSpeed) or relativeNormalSpeed < config.minSpeed then
@@ -67,8 +67,15 @@ function M.calculate(relativeNormalSpeed, massA, massB, baseHullA, baseHullB, co
     -- overflowing on a finite speed near the floating point limit.
     local lossA = relativeNormalSpeed * (massB / total)
     local lossB = relativeNormalSpeed * (massA / total)
-    return damage(lossA, baseHull(baseHullA), config),
-        damage(lossB, baseHull(baseHullB), config)
+    baseHullA, baseHullB = baseHull(baseHullA), baseHull(baseHullB)
+    if baseHullA == 0 or baseHullB == 0 then return 0, 0 end
+    local small, large = math.min(baseHullA, baseHullB), math.max(baseHullA, baseHullB)
+    -- Geometric mean, limited to twice the weaker hull. Compute the ratio
+    -- first so two huge finite hull values never need to be multiplied.
+    local sharedHull = small * math.min(2, math.sqrt(large / small))
+    local cap = small * config.maxDamageFraction
+    return damage(lossA, sharedHull, cap, config),
+        damage(lossB, sharedHull, cap, config)
 end
 
 local function component(vector, key, index)

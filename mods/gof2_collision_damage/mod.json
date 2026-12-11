@@ -1,10 +1,10 @@
 {
   "id": "gof2_collision_damage",
   "name": "GoF2 Re 敌我碰撞伤害",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "狐狸",
   "description": {
-    "zh": "为玩家与敌舰增加双向碰撞伤害。1.0.1复用原生碰撞查询、推离和SMEP接触，不再对全体NPC逐帧采样或运行Lua多盒SAT；普通敌战机只补有界原生物理查询。保留队友保护、护盾装甲、相对速度、伤害上限与折跃过滤。",
-    "en": "Adds reciprocal collision damage between the player and hostile NPC ships in single-player. Damage follows relative closing speed and bounded hull size, with friendly protection, a per-impact cap and teleport filtering. Uses runtime ship geometry and damage handling for stock and mod ships."
+    "zh": "单人敌我双向碰撞伤害。1.0.2移除逐候选、逐船体分段和全SMEP舰队的Lua检测钩子，真实碰撞优先由原版C#网格流程执行；提高中速冲撞伤害，按双方共享结构基准限制重船反伤。保留护盾装甲、队友保护、伤害上限及折跃过滤。",
+    "en": "Reciprocal player/hostile collision damage in single-player. Version 1.0.2 removes per-candidate, per-hull-slice and fleet-wide SMEP Lua hooks, prioritizes native mesh contact, and strengthens medium-speed ramming with a bounded shared hull baseline. Preserves native damage handling, friendly protection and teleport filtering."
   }
 }

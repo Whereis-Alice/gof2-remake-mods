@@ -1,0 +1,10 @@
+{
+  "id": "gof2_kaamo_music",
+  "name": "GoF2 Re 卡莫点唱机",
+  "version": "1.0.0",
+  "author": "狐狸",
+  "description": {
+    "zh": "在单人游戏的卡莫酒吧点歌。可选择游戏内置的空间站音乐，或播放自己放进模组的音频。单曲循环，下次进站沿用上次的选择。",
+    "en": "Pick the music at the Kaamo Club lounge in single player. Play built-in station music or add your own audio files. The selected track loops and is remembered between visits."
+  }
+}

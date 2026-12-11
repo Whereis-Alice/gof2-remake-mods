@@ -21,7 +21,42 @@ function M.attach(A,game)
     local boundsCache,proxies,proxyIds,candidates={},{},{},{}
     local nearList,nearFailed,nextRefresh=nil,false,-math.huge
     local activeState,boundsBuilt=nil,0
-    A.nativeStatistics={refreshes=0,candidates=0,bufferReads=0,tests=0,prepared=0}
+    local priority,volumeHistory=nil,{}
+    local sweepHandle
+    A.nativeStatistics={refreshes=0,candidates=0,bufferReads=0,tests=0,prepared=0,
+        volumeQueries=0,sweptContacts=0,priorityReady=false,skillSweepStops=0,
+        skillRefineTests=0,skillRefinements=0,skillSweepPatchActive=false}
+    local hullMask=A.field("GoF2Remake.Flight.HullCollision","HullMask",16777216)
+    local ignoreTriggers=A.field("UnityEngine.QueryTriggerInteraction","Ignore",1)
+    local function removeSweepPatch()
+        if not sweepHandle then return true end
+        local ok,err=pcall(game.off,sweepHandle)
+        if not ok then A.warn("skill-sweep-off",err); return false end
+        sweepHandle=nil; A.nativeStatistics.skillSweepPatchActive=false
+        return true
+    end
+    local function installSweepPatch()
+        if sweepHandle then return true end
+        local ok,handle=pcall(game.patch,"GoF2Remake.Flight.PlayerCollision","SweepHulls",function(original,self)
+            local lease,state=priority,activeState
+            local relevant=lease and state and state.collision and A.id(state.collision)==A.id(self)
+            local before=relevant and A.position(state.player)
+            if relevant then lease.lastSweep=nil end
+            local result=table.pack(pcall(original,self))
+            if not result[1] then error(result[2]) end
+            if relevant and priority==lease and activeState==state then
+                local after=A.position(state.player)
+                if before and after and length(sub(before,after))>0.001 then
+                    lease.lastSweep={frame=A.frame(),collisionId=A.id(self),desired=before,stop=after,targetId=lease.actor.targetId}
+                    A.nativeStatistics.skillSweepStops=A.nativeStatistics.skillSweepStops+1
+                end
+            end
+            return table.unpack(result,2,result.n)
+        end)
+        if not ok or handle==nil then A.warn("skill-sweep-patch",handle or "原生技能扫掠接口不可用"); return false end
+        sweepHandle=handle; A.nativeStatistics.skillSweepPatchActive=true
+        return true
+    end
 
     function A.nativeHull(a,onlyCached)
         local model=a.kind=="player" and A.field(a.object,"visualModel")
@@ -95,12 +130,45 @@ function M.attach(A,game)
         local a=object and A.npc(object)
         return a and A.npcAllowed(a) and a or nil
     end
+    function A.nativePriority(target,clock,seconds)
+        local a=actorOf(target)
+        if not a or not A.position(a) then return false,"invalid-target" end
+        local ttl=finite(seconds) and math.max(0.25,math.min(6,seconds)) or 3
+        if priority and priority.actor.targetId==a.targetId then
+            priority.actor=a; priority.expires=clock+ttl
+        else
+            priority={actor=a,expires=clock+ttl,ready=false}
+            -- Resolve a skill target before the normal low-frequency refresh.
+            -- The target is a validated local Target, not a fleet-wide search.
+            nextRefresh=-math.huge
+        end
+        return true
+    end
+    function A.nativePriorityReady(target,clock)
+        if not priority or priority.expires<clock or not priority.ready
+            or not A.npcAllowed(priority.actor) then return false end
+        if target and A.id(target)~=priority.actor.targetId then return false end
+        return priority.mode==A.field("GoF2Remake.Flight.HullCollision","Mode",-1)
+    end
+    function A.nativeClearPriority(target)
+        if priority and (target==nil or A.id(target)==priority.actor.targetId) then
+            priority=nil; nextRefresh=-math.huge
+            removeSweepPatch()
+            A.nativeStatistics.priorityReady=false; A.nativeStatistics.priorityId=nil
+        end
+    end
+    function A.nativeRefinePending()
+        return priority~=nil and priority.lastSweep~=nil and priority.mode==0
+    end
     local function forgetProxy(id,p)
         proxyIds[p.id]=nil
         A.call("UnityEngine.Object","Destroy",p.object)
         proxies[id]=nil
     end
     local function refresh(player,config,clock)
+        if priority and (priority.expires<clock or not A.npcAllowed(priority.actor)) then
+            A.nativeClearPriority()
+        end
         if nearFailed or clock<nextRefresh then return end
         nextRefresh=clock+(config.refreshSeconds or 0.25)
         boundsBuilt=0
@@ -168,8 +236,18 @@ function M.attach(A,game)
         table.sort(rows,function(a,b) return a.distance<b.distance end)
         local keep={}
         candidates={}
-        for i=1,math.min(config.maxCandidates or 4,#rows) do
-            candidates[i]=rows[i]; keep[rows[i].actor.id]=true
+        local limit=math.max(1,math.min(4,config.maxCandidates or 4))
+        if priority then
+            local a=priority.actor
+            local cached=proxies[a.id]
+            candidates[1]={actor=a,hull=cached and cached.hull and A.nativeHull(a,true) or nil,distance=-1}
+            keep[a.id]=true
+        end
+        for _,row in ipairs(rows) do
+            if #candidates>=limit then break end
+            if not keep[row.actor.id] then
+                candidates[#candidates+1]=row; keep[row.actor.id]=true
+            end
         end
         for id,p in pairs(proxies) do if not keep[id] then forgetProxy(id,p) end end
         A.nativeStatistics.candidates=#candidates
@@ -210,7 +288,7 @@ function M.attach(A,game)
         record.written=A.field(object,field,value)
     end
     local function same(value,written,field)
-        if field=="size" then
+        if field=="size" or field=="localPosition" then
             -- Unity Vector3 == is approximate. Ownership requires exact
             -- float components, including a tiny change from another mod.
             local a,b=vec(value),vec(written)
@@ -242,33 +320,164 @@ function M.attach(A,game)
         state.restored=true
         if activeState==state then activeState=nil end
     end
+    local function priorityCandidate(config)
+        if not priority then return end
+        if candidates[1] and candidates[1].actor.targetId==priority.actor.targetId then return end
+        local a=priority.actor
+        local cached=proxies[a.id]
+        local row={actor=a,hull=cached and cached.hull and A.nativeHull(a,true) or nil,distance=-1}
+        local rows={row}
+        local limit=math.max(1,math.min(4,config.maxCandidates or 4))
+        for _,old in ipairs(candidates) do
+            if old.actor.targetId~=a.targetId and #rows<limit then rows[#rows+1]=old end
+        end
+        candidates=rows
+        A.nativeStatistics.candidates=#candidates
+    end
+    local function pruneCaches()
+        local keep={}
+        for _,row in ipairs(candidates) do keep[row.actor.id]=true end
+        for id,p in pairs(proxies) do if not keep[id] then forgetProxy(id,p) end end
+        for id in pairs(volumeHistory) do if not keep[id] then volumeHistory[id]=nil end end
+    end
+    local function volumeSweep(state,collision,player)
+        if #state.volumeCandidates==0 then return end
+        local frame=A.frame()
+        local current=A.position(player)
+        local start=A.field(collision,"hasLastPosition",false) and vec(A.field(collision,"lastPosition")) or nil
+        local step=start and current and sub(current,start)
+        local playerLength=step and length(step) or 0
+        local earliest
+        for _,row in ipairs(state.volumeCandidates) do
+            local a=row.actor
+            local p=A.position(a)
+            local old=volumeHistory[a.id]
+            local move={x=0,y=0,z=0}
+            if p and old and old.frame==frame-1 and old.targetId==a.targetId then move=sub(p,old.position) end
+            if p then volumeHistory[a.id]={position=p,frame=frame,targetId=a.targetId} end
+            if start and current and playerLength<=300 and length(move)<=300 then
+                local relative=sub(step,move)
+                local distance=length(relative)
+                -- Slow steps fit inside an expanded fighter volume. The extra
+                -- analytic query is only needed for a potentially tunnelling
+                -- step, and its count is bounded by the cached four targets.
+                local minimum=math.max(3,2*(row.pad or 0))
+                if distance>minimum then
+                    -- Owned volume proxies may be sampled at the time of
+                    -- impact without moving the real NPC. Native obstacles
+                    -- use only the player's real path against their current
+                    -- pose; their owners are never rewound.
+                    local relativeProxy=row.proxy~=nil
+                    local travel=relativeProxy and relative or step
+                    local travelLength=length(travel)
+                    local direction=travelLength>1e-8 and mul(travel,1/travelLength) or nil
+                    local from=relativeProxy and add(start,move) or start
+                    if direction then
+                    A.nativeStatistics.volumeQueries=A.nativeStatistics.volumeQueries+1
+                    local entry=A.call(row.obstacle,"RayDistance",clr(from),clr(direction))
+                    if finite(entry) and entry>=0 and entry<travelLength then
+                        local beginsInside=entry==0 and A.call(row.obstacle,"Touches",clr(from))==true
+                        if not beginsInside then
+                            local worldScale=math.max(math.abs(from.x),math.abs(from.y),math.abs(from.z),1)
+                            local epsilon=math.min((travelLength-entry)*0.5,math.max(0.002,worldScale*1e-6))
+                            local inside=add(from,mul(direction,entry+epsilon))
+                            -- RayEntry only proposes a crossing. Native Touches
+                            -- confirms an actual primitive overlap, then the
+                            -- original C# PushOut/Ram handles it normally.
+                            if A.call(row.obstacle,"Touches",clr(inside))==true then
+                                local fraction=(entry+epsilon)/travelLength
+                                local actual=add(start,mul(step,fraction))
+                                local correction
+                                local applicable=true
+                                if relativeProxy and length(move)>1e-8 then
+                                    local transform=A.field(row.obstacle,"transform")
+                                    local localPosition=vec(A.field(transform,"localPosition"))
+                                    local localOffset=vec(A.call(a.transform,"InverseTransformVector",clr(mul(move,-(1-fraction)))))
+                                    if localPosition and localOffset then
+                                        correction={transform=transform,position=add(localPosition,localOffset)}
+                                    else applicable=false end
+                                end
+                                if applicable and (not earliest or fraction<earliest.fraction) then
+                                    earliest={position=actual,fraction=fraction,correction=correction,obstacle=row.obstacle}
+                                end
+                            end
+                        end
+                    end
+                    end
+                end
+            end
+        end
+        if earliest then
+            local changed
+            if earliest.correction then
+                change(state,earliest.correction.transform,"localPosition",clr(earliest.correction.position))
+                changed=#state.changes
+            end
+            -- Confirm the actual player path point against the temporary
+            -- proxy pose. A stationary player is never dragged to the NPC's
+            -- end-of-frame position merely to manufacture an overlap.
+            if A.call(earliest.obstacle,"Touches",clr(earliest.position))==true then
+                A.place(player,earliest.position)
+                A.nativeStatistics.sweptContacts=A.nativeStatistics.sweptContacts+1
+            elseif changed then
+                local record=state.changes[changed]
+                if same(A.field(record.object,record.field),record.written,record.field) then set(record.object,record.field,record.value) end
+                table.remove(state.changes,changed)
+            end
+        end
+    end
     function A.nativePrepare(collision,player,config,clock)
-        local state={changes={},added={},all=A.field("GoF2Remake.Flight.Obstacle","All")}
+        local state={changes={},added={},volumeCandidates={},collision=collision,player=player,all=A.field("GoF2Remake.Flight.Obstacle","All")}
         if activeState then return state end
         activeState=state
         local ok,err=pcall(function()
             refresh(player,config,clock)
+            if nearFailed then candidates={} end
+            -- An explicit local skill target can still work when the spatial
+            -- index is unavailable; it never needs a whole-fleet scan.
+            priorityCandidate(config)
+            pruneCaches()
             local mode=A.field("GoF2Remake.Flight.HullCollision","Mode",-1)
             if not state.all or (mode~=0 and mode~=1 and mode~=2) then return end
+            A.nativeStatistics.mode=mode
+            if priority and mode==0 then installSweepPatch() else removeSweepPatch() end
+            if priority then priority.ready=false end
             local exactCount=0
             for _,row in ipairs(candidates) do
                 local a=row.actor
                 if A.npcAllowed(a) then
-                    if mode==0 then
-                        local body=A.field(a.target,"hull")
+                    local body=A.field(a.target,"hull")
+                    local nativeObstacle=A.field(body,"obstacle") or A.field(a.object,"obstacle")
+                    local ready=false
+                    if mode==0 and body then
                         if body and A.field(body,"obstacle")==nil then
                             local proxy=proxyFor(a,state.all)
                             change(state,body,"obstacle",proxy.obstacle)
                             exactCount=exactCount+1
                         end
+                        ready=A.field(body,"Collides",false)==true
+                            and A.field(A.field(body,"obstacle"),"Active",false)==true
                     else
                         -- Original/Mixed use native primitive volumes for fighters.
                         -- Existing capital obstacles retain their own hulls.
-                        local body=A.field(a.target,"hull")
-                        if A.field(a.object,"obstacle")==nil and A.field(body,"obstacle")==nil then
+                        if nativeObstacle then
+                            ready=A.field(nativeObstacle,"Active",false)==true
+                            if ready and A.field(nativeObstacle,"UsesHull",false)==false then
+                                state.volumeCandidates[#state.volumeCandidates+1]={actor=a,obstacle=nativeObstacle,pad=0}
+                            end
+                        else
                             local hull=row.hull
+                            local attempted=false
                             if not hull and boundsBuilt<1 then
+                                attempted=true
                                 hull=A.nativeHull(a); row.hull=hull; boundsBuilt=boundsBuilt+1
+                            end
+                            if not hull and attempted then
+                                local radius=A.field(a.target,"radius",10)
+                                if finite(radius) and radius>0 then
+                                    hull={center={x=0,y=0,z=0},half={x=radius,y=radius,z=radius},scale={x=1,y=1,z=1},fallback=true}
+                                    row.hull=hull
+                                end
                             end
                             if hull then
                                 local proxy=proxyFor(a,state.all)
@@ -285,9 +494,15 @@ function M.attach(A,game)
                                 end
                                 state.added[#state.added+1]=proxy.obstacle
                                 call(state.all,"Add",proxy.obstacle)
+                                state.volumeCandidates[#state.volumeCandidates+1]={actor=a,obstacle=proxy.obstacle,pad=pad,proxy=proxy}
+                                ready=true
+                                if mode==0 then
+                                    A.warn("native-hull-missing-"..a.targetId,"敌舰缺少原生碰撞网格，已对该舰使用原生范围代理；其它舰船保持真实网格碰撞。")
+                                end
                             end
                         end
                     end
+                    if priority and a.targetId==priority.actor.targetId then priority.ready=ready; priority.mode=mode end
                 end
             end
             -- SMEP leaves 0.08 m after separation. A temporary skin on existing
@@ -306,10 +521,92 @@ function M.attach(A,game)
                     end
                 end
             end
+            volumeSweep(state,collision,player)
+            A.nativeStatistics.priorityReady=priority~=nil and priority.ready or false
+            A.nativeStatistics.priorityId=priority and priority.actor.targetId or nil
             A.nativeStatistics.prepared=A.nativeStatistics.prepared+1
         end)
         if not ok then pcall(A.nativeRestore,state); error(err) end
         return state
+    end
+    function A.nativeRefinePriority(collision,player,config,budget)
+        local lease=priority
+        local proof=lease and lease.lastSweep
+        if not lease or not proof or not lease.ready or lease.mode~=0
+            or proof.frame~=A.frame() or proof.collisionId~=A.id(collision)
+            or proof.targetId~=lease.actor.targetId or not A.npcAllowed(lease.actor)
+            or A.field("GoF2Remake.Flight.HullCollision","Mode",-1)~=0 then return false,0 end
+        local position=A.position(player)
+        if not position or length(sub(position,proof.stop))>0.0001 then return false,0 end
+        local remaining=sub(proof.desired,position)
+        local travel=length(remaining)
+        if travel<=0.001 or travel>300 then return false,0 end
+        local direction=mul(remaining,1/travel)
+        local shapes=A.nativeShapes(collision)
+        -- Reserve enough association budget for the real CheckHulls/Ram that
+        -- follows; a low custom budget falls back to the normal native path.
+        local limit=math.min(8,budget-math.min(8,#shapes))
+        if limit<1 then return false,0 end
+        local worldScale=math.max(math.abs(position.x),math.abs(position.y),math.abs(position.z),1)
+        local backup=math.min(0.2,math.max(0.002,worldScale*1e-6))
+        local skin=math.min(0.1,math.max(0.002,worldScale*1e-6))
+        local tested,best=0,nil
+        for _,shape in ipairs(shapes) do
+            if tested>=limit then break end
+            local transform=A.field(shape,"transform")
+            local center=A.field(shape,"center")
+            local origin=center and A.call(transform,"TransformPoint",center) or A.field(transform,"position")
+            origin=vec(origin)
+            local pose=vec(A.field(transform,"position"))
+            local rotation=A.field(transform,"rotation")
+            local scale=vec(A.field(transform,"lossyScale")) or {x=1,y=1,z=1}
+            local size=vec(A.field(shape,"size"))
+            local radius=not size and A.field(shape,"radius") or nil
+            if origin and rotation and (size or finite(radius)) then
+                local from=clr(sub(origin,mul(direction,backup)))
+                local yes,hit
+                tested=tested+1
+                if size then
+                    local half={x=math.abs(size.x*scale.x)*0.5,y=math.abs(size.y*scale.y)*0.5,z=math.abs(size.z*scale.z)*0.5}
+                    -- BoxCast's out parameter is in the middle; explicit nil
+                    -- avoids selecting the bool-only overload in game.call.
+                    yes,hit=A.call("UnityEngine.Physics","BoxCast",from,clr(half),clr(direction),nil,rotation,travel+backup,hullMask,ignoreTriggers)
+                else
+                    radius=radius*math.max(math.abs(scale.x),math.abs(scale.y),math.abs(scale.z))
+                    yes,hit=A.call("UnityEngine.Physics","SphereCast",from,radius,clr(direction),nil,travel+backup,hullMask,ignoreTriggers)
+                end
+                local collider=hit and A.field(hit,"collider")
+                local distance=hit and A.field(hit,"distance")
+                if yes and collider and finite(distance) and distance>=0 then
+                    local body=A.call("GoF2Remake.Flight.HullCollision","BodyOf",collider)
+                    local target=body and A.field(body,"target")
+                    local wanted=target and A.id(target)==lease.actor.targetId
+                    local candidate={distance=distance,wanted=wanted==true,collider=collider,shape=shape,origin=origin,pose=pose,rotation=rotation,sphere=not size}
+                    if not best or distance<best.distance-0.0001
+                        or math.abs(distance-best.distance)<=0.0001 and not candidate.wanted then best=candidate end
+                end
+            end
+        end
+        A.nativeStatistics.skillRefineTests=A.nativeStatistics.skillRefineTests+tested
+        if not best or not best.wanted then return false,tested end
+        local advance=math.min(travel+skin,math.max(0,best.distance-backup)+skin)
+        if best.sphere then
+            if tested>=limit or not best.pose then return false,tested end
+            local transform=A.field(best.collider,"transform")
+            tested=tested+1
+            A.nativeStatistics.skillRefineTests=A.nativeStatistics.skillRefineTests+1
+            local yes,normal,depth=A.call("UnityEngine.Physics","ComputePenetration",best.shape,clr(add(best.pose,mul(direction,advance))),best.rotation,
+                best.collider,A.field(transform,"position"),A.field(transform,"rotation"))
+            if not yes or not vec(normal) or not finite(depth) or depth<=0 then return false,tested end
+        end
+        A.place(player,add(position,mul(direction,advance)))
+        A.nativeStatistics.skillRefinements=A.nativeStatistics.skillRefinements+1
+        lease.lastSweep=nil
+        return true,tested
+    end
+    function A.nativeFinishRefine(collision,player)
+        local position=A.position(player)
+        if position then set(collision,"lastPosition",clr(position)) end
     end
     function A.nativeObstacleActor(obstacle)
         local p=obstacle and proxyIds[A.id(obstacle)]
@@ -371,10 +668,12 @@ function M.attach(A,game)
     end
     function A.nativeReset()
         if activeState then pcall(A.nativeRestore,activeState) end
+        removeSweepPatch()
         for id,p in pairs(proxies) do forgetProxy(id,p) end
         proxies={}; proxyIds={}; candidates={}; nearList=nil; nearFailed=false; nextRefresh=-math.huge
         shapeCache=nil; shapeCount=nil; shapeOwner=nil; boundsCache={}
-        boundsBuilt=0
+        boundsBuilt=0; priority=nil; volumeHistory={}
+        A.nativeStatistics.priorityReady=false; A.nativeStatistics.priorityId=nil
     end
     return A
 end

@@ -14,9 +14,32 @@ function M.new(A,config,unused,balance)
     balance=balance or require("lib.balance")
     local R={adapter=A,config=config,ready=false,clock=0,generation=0,pairs={},frame=nil,
         nativeContext=nil,path=nil,target=nil,
-        statistics={frames=0,contacts=0,hits=0,errors=0,nativeTests=0,bufferReads=0,teleports=0}}
+        statistics={frames=0,contacts=0,hits=0,errors=0,nativeTests=0,bufferReads=0,volumeQueries=0,rams=0,skillTests=0,teleports=0}}
     local player,playerVelocity,active
+    local hitListeners={}
     function R.active() return R.ready and A.active(R.config) end
+    function R.priority(target,seconds)
+        local dt=A.dt()
+        if not R.active() or not finite(dt) or dt<=0 or dt>0.25
+            or not A.playerAllowed(A.player()) then return false,"inactive" end
+        if not A.nativePriority then return false,"unsupported" end
+        return A.nativePriority(target,R.clock,seconds)
+    end
+    function R.priorityReady(target)
+        local dt=A.dt()
+        if not R.active() or not finite(dt) or dt<=0 or dt>0.25
+            or not A.playerAllowed(A.player()) or not A.nativePriorityReady then return false end
+        return A.nativePriorityReady(target,R.clock)
+    end
+    function R.clearPriority(target)
+        if A.nativeClearPriority then A.nativeClearPriority(target) end
+    end
+    function R.onHit(fn)
+        if type(fn)~="function" then error("onHit requires a function") end
+        local subscription={fn=fn,active=true}
+        hitListeners[#hitListeners+1]=subscription
+        return function() subscription.active=false end
+    end
     function R.reset(full)
         R.generation=R.generation+1; R.pairs={}; R.frame=nil; player=nil; active=false
         R.nativeContext=nil; R.path=nil; R.target=nil
@@ -27,7 +50,7 @@ function M.new(A,config,unused,balance)
         local frame=A.frame()
         if R.frame==frame then return active end
         R.frame=frame; active=false
-        R.statistics.nativeTests=0; R.statistics.bufferReads=0
+        R.statistics.nativeTests=0; R.statistics.bufferReads=0; R.statistics.volumeQueries=0; R.statistics.rams=0; R.statistics.skillTests=0
         local dt=A.dt()
         if not finite(dt) or dt<=0 or dt>0.25 or not R.active() then return false end
         player=A.player()
@@ -72,15 +95,48 @@ function M.new(A,config,unused,balance)
         if R.generation~=epoch or not A.playerAllowed(player) then return true end
         if dp>=1 then A.damage(player,dp,true,normal) end
         if R.generation~=epoch then return true end
+        -- Equipment receives a local notification only after both damage
+        -- requests have completed. Clearing its priority lease cannot reset
+        -- the native scope or interrupt balanced player counter-damage.
+        for i=1,#hitListeners do
+            if R.generation~=epoch then break end
+            local subscription=hitListeners[i]
+            if subscription.active then
+                local ok,err=pcall(subscription.fn,a.target,speed,dp,dn,a.targetId or A.id(a.target))
+                if not ok then A.warn("hit-subscriber",err) end
+            end
+        end
         if R.config.debug then A.log(string.format("原生撞击 %.1f m/s；玩家 %.1f / 敌舰 %.1f；额外细检 %d",speed,dp,dn,R.statistics.nativeTests)) end
         return true
     end
     function R.nativeUpdate(original,self)
         -- A third-party reentrant call must not replace an outer native scope.
         if R.nativeContext~=nil or not ensure(self) then return original(self) end
+        local beforeQueries=A.nativeStatistics and A.nativeStatistics.volumeQueries or 0
         local state=A.nativePrepare(self,player,R.config,R.clock)
+        R.statistics.volumeQueries=(A.nativeStatistics and A.nativeStatistics.volumeQueries or 0)-beforeQueries
+        local epoch,contacts=R.generation,R.statistics.contacts
         R.nativeContext=self; R.path=nil; R.target=nil
         local result=table.pack(pcall(original,self))
+        if result[1] and active and R.generation==epoch and R.statistics.contacts==contacts
+            and R.statistics.rams==0 and A.nativeRefinePending and A.nativeRefinePending()
+            and A.playerAllowed(player) and A.nativeRefinePriority then
+            local ok,err=pcall(function()
+                local budget=R.config.maxNativeTests-R.statistics.nativeTests
+                if budget>0 then
+                    local refined,tested=A.nativeRefinePriority(self,player,R.config,budget)
+                    R.statistics.nativeTests=R.statistics.nativeTests+(tested or 0)
+                    R.statistics.skillTests=R.statistics.skillTests+(tested or 0)
+                    if refined and R.generation==epoch and A.playerAllowed(player) then
+                        -- Only the original C# narrow phase may emit Ram.
+                        -- The skill never directly submits collision damage.
+                        A.call(self,"CheckHulls",false)
+                        if R.generation==epoch and A.playerAllowed(player) and A.nativeFinishRefine then A.nativeFinishRefine(self,player) end
+                    end
+                end
+            end)
+            if not ok then result=table.pack(false,err) end
+        end
         R.nativeContext=nil; R.path=nil; R.target=nil
         -- This local state survives scene/death callbacks that reset R.
         local restored,restoreError=pcall(A.nativeRestore,state)
@@ -108,6 +164,7 @@ function M.new(A,config,unused,balance)
     end
     function R.ram(original,self,normal)
         if not active or R.nativeContext==nil then return original(self,normal) end
+        R.statistics.rams=R.statistics.rams+1
         local actor=R.target
         R.target=nil
         if R.path=="hulls" then

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import struct
 import sys
 
 
@@ -18,19 +19,31 @@ def main() -> None:
     root = pathlib.Path(__file__).resolve().parents[1]
     manifest = json.loads((root / "mod.json").read_text(encoding="utf-8-sig"))
     assert manifest["id"] == "gof2_collision_damage"
-    assert manifest["name"] == "GoF2 Re 敌我碰撞伤害"
-    assert manifest["version"] == "1.0.2"
+    assert manifest["name"] == "GoF2 Re 冲撞作战系统"
+    assert manifest["version"] == "1.1.0"
+    preview = (root / manifest["preview"]).read_bytes()
+    assert preview[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", preview[16:24]) == (640, 360)
+    items = json.loads((root / "items.json").read_text(encoding="utf-8-sig"))
+    assert [item["id"] for item in items] == [f"inertial_ram_{n}" for n in (1, 2, 3)]
+    for item, duration, cooldown, radius in zip(items, (4000, 4500, 5000), (35000, 28000, 22000), (16000, 24000, 32000)):
+        assert item["base"] == 91 and item["stats"]["cabinSize"] == 0
+        assert item["stats"]["device"] == 16
+        assert item["stats"]["deviceDurationMs"] == duration
+        assert item["stats"]["deviceCooldownMs"] == cooldown
+        assert item["stats"]["deviceRadius"] == radius
+        assert item["icon"] in ("gof2:item_071", "gof2:item_073", "gof2:item_195")
     defaults = json.loads((root / "data/settings.json").read_text(encoding="utf-8-sig"))
     assert defaults["maxDamageFraction"] <= 0.5
     lua = LuaRuntime(unpack_returned_tuples=True)
     loaded = lua.globals().package.loaded
     for path in sorted(root.rglob("*.lua")):
         lua.compile(path.read_text(encoding="utf-8-sig"), name=str(path))
-    for name in ("geometry", "balance", "native", "adapter", "runtime"):
+    for name in ("geometry", "balance", "native", "adapter", "runtime", "ram_equipment"):
         source = (root / f"scripts/lib/{name}.lua").read_text(encoding="utf-8-sig")
         loaded[f"lib.{name}"] = lua.execute(source, name=f"lib.{name}")
     total = 0
-    suites = ["balance", "geometry", "adapter", "native", "runtime"]
+    suites = ["balance", "geometry", "adapter", "native", "runtime", "equipment"]
     if (root / "tests/performance_spec.lua").is_file():
         suites.append("performance")
     for name in suites:
@@ -39,6 +52,8 @@ def main() -> None:
         result = lua.execute(path.read_text(encoding="utf-8-sig"), name=str(path))
         if name == "balance":
             result = result(loaded["lib.balance"])
+        elif name == "equipment":
+            result = result(loaded["lib.ram_equipment"])
         elif name in ("runtime", "performance") and lua_type(result) == "function":
             result = result(loaded["lib.runtime"], loaded["lib.geometry"], loaded["lib.balance"],
                             (root / "scripts/main.lua").read_text(encoding="utf-8-sig"))

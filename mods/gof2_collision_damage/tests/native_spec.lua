@@ -33,6 +33,7 @@ return function(Native)
    end
    if type(o)=="table" then
     if k=="Active" and o.isObstacle then return o.enabled~=false and o.volumes.Count>0 end
+    if k=="position" and o.parent then local p=o.parent.position;local q=o.localPosition or v();local s=o.parent.lossyScale;return v(p.x+q.x*s.x,p.y+q.y*s.y,p.z+q.z*s.z) end
     if o[k]~=nil then return o[k] end
    end
    return default
@@ -40,11 +41,12 @@ return function(Native)
   function A.id(o) return o and (o.id or tostring(o)) end
   function A.frame() return f.frame end
   function A.position(a) return a.position end
+  function A.place(a,p) a.position=p;a.transform.position=p;f.placed=p;f.places=(f.places or 0)+1 end
   function A.npc(o) return o.actor end
   function A.component(target) return target.npc end
   function A.npcAllowed(a) return a and a.allowed end
   function A.obstacleTarget(o) return o.target end
-  function A.warn(code,msg) f.warnings[#f.warnings+1]={code,msg} end
+  function A.warn(code,msg) f.warned=f.warned or {};if not f.warned[code] then f.warned[code]=true;f.warnings[#f.warnings+1]={code,msg} end end
   local function add(list,item) list.items[#list.items+1]=item;list.Count=#list.items end
   local function remove(list,item) for i=#list.items,1,-1 do if list.items[i]==item then table.remove(list.items,i) end end;list.Count=#list.items end
   local function invoke(o,m,...)
@@ -62,8 +64,54 @@ return function(Native)
    if m=="Add" then add(o,p[1]);return end
    if m=="Remove" then remove(o,p[1]);return end
    if m=="SetParent" then o.parent=p[1];o.lossyScale=p[1].lossyScale;return end
+   if m=="InverseTransformVector" then return v(p[1].x/o.lossyScale.x,p[1].y/o.lossyScale.y,p[1].z/o.lossyScale.z) end
+   if m=="TransformPoint" then local world=A.field(o,"position");return v(world.x+p[1].x*o.lossyScale.x,world.y+p[1].y*o.lossyScale.y,world.z+p[1].z*o.lossyScale.z) end
    if m=="Sphere" then return {sphere=true,center=p[1],radius=p[2]} end
    if m=="Box" then return {center=p[1],half=p[2]} end
+   if m=="RayDistance" or m=="Touches" or m=="PushOut" then
+    local owner=A.field(o.transform,"position")
+    local from=v(p[1].x-owner.x,p[1].y-owner.y,p[1].z-owner.z)
+    local nearest=math.huge
+    for _,volume in ipairs(o.volumes.items) do
+     local c=volume.center or v()
+     local q=v(from.x-c.x,from.y-c.y,from.z-c.z)
+     if m=="PushOut" then
+      if volume.sphere then
+       local magnitude=math.sqrt(q.x*q.x+q.y*q.y+q.z*q.z)
+       if magnitude>1e-6 and magnitude<volume.radius then from=v(c.x+q.x*volume.radius/magnitude,c.y+q.y*volume.radius/magnitude,c.z+q.z*volume.radius/magnitude) end
+      elseif math.abs(q.x)<volume.half.x and math.abs(q.y)<volume.half.y and math.abs(q.z)<volume.half.z then
+       local best,chosen,movement=math.huge,"x",0
+       for _,axis in ipairs({"x","y","z"}) do
+        local hi,lo=q[axis]-volume.half[axis],q[axis]+volume.half[axis]
+        if math.abs(hi)<best then best,chosen,movement=math.abs(hi),axis,hi end
+        if math.abs(lo)<best then best,chosen,movement=math.abs(lo),axis,lo end
+       end
+       from[chosen]=from[chosen]-movement
+      end
+     elseif m=="Touches" then
+      if volume.sphere then
+       if q.x*q.x+q.y*q.y+q.z*q.z<volume.radius*volume.radius then return true,0 end
+      elseif math.abs(q.x)<volume.half.x and math.abs(q.y)<volume.half.y and math.abs(q.z)<volume.half.z then return true,0 end
+     elseif volume.sphere then
+      local d=p[2];local b=q.x*d.x+q.y*d.y+q.z*d.z;local cc=q.x*q.x+q.y*q.y+q.z*q.z-volume.radius*volume.radius
+      if cc<0 then nearest=0 elseif b<0 then local disc=b*b-cc;if disc>=0 then nearest=math.min(nearest,-b-math.sqrt(disc)) end end
+     else
+      local enter,leave=0,math.huge
+      for _,axis in ipairs({"x","y","z"}) do
+       local d=p[2][axis]
+       if math.abs(d)<1e-12 then if math.abs(q[axis])>volume.half[axis] then enter=math.huge;break end
+       else
+        local a,b=(-volume.half[axis]-q[axis])/d,(volume.half[axis]-q[axis])/d
+        if a>b then a,b=b,a end;enter=math.max(enter,a);leave=math.min(leave,b)
+        if leave<enter then enter=math.huge;break end
+       end
+      end
+      nearest=math.min(nearest,enter)
+     end
+    end
+    if m=="Touches" then return false,-1 elseif m=="PushOut" then return v(owner.x+from.x,owner.y+from.y,owner.z+from.z) end
+    return nearest
+   end
    if m=="HullBounds" then f.hulls=f.hulls+1;return {center=v(),extents=v(1,2,3)} end
    if m=="SmepShapeAt" then return o.shapes[p[1]+1] end
    if m=="Velocity" then return f.velocity or v(100) end
@@ -74,6 +122,11 @@ return function(Native)
     if f.answer then return f.answer(p,f.physics) end
     return not p[4].stale,v(-1),0.2
    end
+   if m=="BoxCast" or m=="SphereCast" then
+    f.castCalls=(f.castCalls or 0)+1;f.lastCast=p
+    if f.castAnswer then return f.castAnswer(p,f.castCalls,m) end
+    return f.castHit~=nil,f.castHit
+   end
    if m=="Destroy" then
     f.destroys=f.destroys+1;p[1].destroyed=true;if p[1].obstacle then remove(f.all,p[1].obstacle) end;return
    end
@@ -81,9 +134,17 @@ return function(Native)
   end
   function A.call(o,m,...) local ok,a,b,c=pcall(invoke,o,m,...);if ok then return a,b,c end;return nil end
   local game={call=invoke}
+  function game.patch(class,method,fn)
+   check(class=="GoF2Remake.Flight.PlayerCollision" and method=="SweepHulls","only a skill-owned native sweep recorder is added")
+   f.patchInstalls=(f.patchInstalls or 0)+1;f.patchFns=f.patchFns or {};f.nextId=f.nextId+1;f.patchFns[f.nextId]=fn;return f.nextId
+  end
+  function game.off(handle)
+   if f.failOff then f.failOff=false;error("injected patch off failure") end
+   f.patchRemoves=(f.patchRemoves or 0)+1;f.patchFns[handle]=nil;return true
+  end
   function game.type(name)
    if name=="UnityEngine.Vector3" then return {__new=v} end
-   if name=="UnityEngine.GameObject" then return {__new=function(n) f.nextId=f.nextId+1;return {id=f.nextId,name=n,transform={position=v(),rotation={},lossyScale=v(1,1,1)}} end} end
+   if name=="UnityEngine.GameObject" then return {__new=function(n) f.nextId=f.nextId+1;return {id=f.nextId,name=n,transform={position=v(),localPosition=v(),rotation={},lossyScale=v(1,1,1)}} end} end
    error("unexpected type: "..name)
   end
   function game.addComponent(object,name)
@@ -227,5 +288,160 @@ return function(Native)
  check(f.calls.OverlapBoxAll==nil and f.calls.SphereCastAll==nil and f.calls.BoxCastAll==nil,"native helper never runs unbounded Physics All queries")
  f=fixture();f.A.nativeGrace(f.collision,0.5);check(f.collision.graceLeft==0.5,"actual damage synchronizes native grace")
  f.collision.graceLeft=1;f.A.nativeGrace(f.collision,0.5);check(f.collision.graceLeft==1,"native grace synchronization never shortens longer protection")
+ for _,mode in ipairs({1,2}) do
+  f=fixture();f.mode=mode;a=f.actor(2,20)
+  state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+  f.frame=2;f.collision.hasLastPosition=true;f.collision.lastPosition=v();f.player.position=v(40);f.player.transform.position=f.player.position
+  state=f.A.nativePrepare(f.collision,f.player,f.config,0.1)
+  check(f.placed and f.placed.x>15.87 and f.placed.x<15.90,"fast crossing is stopped inside native volume: "..mode)
+  check(f.calls.RayDistance==1 and f.A.nativeStatistics.sweptContacts==1,"one native volume ray confirms crossing: "..mode)
+  check(f.physics==0 and (f.reads.overlaps or 0)==0,"primitive CCD uses no extra Physics or hull arrays: "..mode)
+  check(f.A.nativeObstacleActor(f.all.items[1])==a,"CCD contact preserves direct native volume attribution: "..mode)
+  f.A.nativeRestore(state);check(f.all.Count==0,"CCD returns all owned obstacles after scope: "..mode)
+  f=fixture();f.mode=mode;f.actor(2,20);state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+  f.frame=2;f.collision.hasLastPosition=true;f.collision.lastPosition=v(0,100);f.player.position=v(40,100);f.player.transform.position=f.player.position
+  state=f.A.nativePrepare(f.collision,f.player,f.config,0.1);f.A.nativeRestore(state)
+  check(f.places==nil and f.physics==0,"parallel grazing ray cannot invent a hit: "..mode)
+  f=fixture();f.mode=mode;f.actor(2,20);state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+  f.frame=2;f.collision.hasLastPosition=true;f.collision.lastPosition=v(20);f.player.position=v(40);f.player.transform.position=f.player.position
+  state=f.A.nativePrepare(f.collision,f.player,f.config,0.1);f.A.nativeRestore(state)
+  check(f.places==nil,"leaving an already overlapping volume never rewinds contact: "..mode)
+  f=fixture();f.mode=mode;f.actor(2,20);state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+  f.frame=2;f.collision.hasLastPosition=true;f.collision.lastPosition=v();f.player.position=v(301);f.player.transform.position=f.player.position
+  state=f.A.nativePrepare(f.collision,f.player,f.config,0.1);f.A.nativeRestore(state)
+  check(f.places==nil and f.calls.RayDistance==nil,"teleport-sized player step has no primitive sweep: "..mode)
+  f=fixture();f.mode=mode;a=f.actor(2,20);state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+  f.frame=2;a.position=v(-20);a.transform.position=a.position;f.collision.hasLastPosition=true;f.collision.lastPosition=v()
+  state=f.A.nativePrepare(f.collision,f.player,f.config,0.1);local movedProxy=f.all.items[1]
+  local pushed=f.A.call(movedProxy,"PushOut",f.player.position)
+  check(pushed and math.abs(pushed.x)<0.01,"native counter-push remains local to the stationary player: "..mode)
+  f.A.nativeRestore(state)
+  check(f.placed and f.placed.x==0 and f.player.position.x==0,"moving NPC crossing never drags stationary player off their trajectory: "..mode)
+  check(f.all.Count==0 and movedProxy.transform.localPosition.x==0,"moving NPC proxy pose is returned with scope: "..mode)
+  f=fixture();f.mode=mode;a=f.actor(2,100);a.transform.lossyScale=v(2,2,2)
+  state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+  f.frame=2;a.position=v(-100);a.transform.position=a.position;f.collision.hasLastPosition=true;f.collision.lastPosition=v()
+  state=f.A.nativePrepare(f.collision,f.player,f.config,0.1);movedProxy=f.all.items[1]
+  check(f.placed and f.placed.x==0 and a.position.x==-100,"large NPC-only crossing preserves both real ship trajectories: "..mode)
+  pushed=f.A.call(movedProxy,"PushOut",f.player.position);check(pushed and math.abs(pushed.x)<0.01,"scaled historical proxy produces only a small native push: "..mode)
+  f.A.nativeRestore(state);check(movedProxy.transform.localPosition.x==0,"inverse scaled temporary proxy position restores exactly: "..mode)
+ end
+ f=fixture();f.mode=0;f.actor(2,20);f.collision.hasLastPosition=true;f.collision.lastPosition=v();f.player.position=v(40);f.player.transform.position=f.player.position
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+ check(f.calls.RayDistance==nil and f.calls.Touches==nil and f.places==nil,"normal Exact frames retain native mesh path without primitive CCD")
+ f=fixture();f.mode=1;for i=1,5 do f.actor(i+1,i*20) end
+ local wanted=f.actorList[5]
+ local accepted=f.A.nativePriority(wanted,0,0.5);check(accepted,"local hostile skill target is accepted")
+ check(not f.A.nativePriorityReady(wanted,0),"priority cannot report ready before native scope")
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0)
+ check(f.A.nativePriorityReady(wanted,0),"priority target warms first despite being fifth-nearest")
+ check(f.A.nativeStatistics.priorityId==wanted.id and f.adds==1 and f.hulls==1,"priority is bounded and owns first primitive template")
+ f.A.nativeRestore(state);check(f.all.Count==0,"priority preparation cannot expand NPC avoidance")
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0.1);local oldAdds=f.adds
+ f.A.nativeClearPriority(wanted)
+ check(f.all.Count>0 and f.adds==oldAdds,"clearing a lease leaves current native scope intact")
+ f.A.nativeRestore(state);check(f.all.Count==0 and not f.A.nativePriorityReady(wanted,0.1),"lease clears after normal native scope restoration")
+ f=fixture();f.mode=0;a=f.actor(2);accepted=f.A.nativePriority(a.target,0,0.25);state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+ check(accepted and f.A.nativePriorityReady(a.target,0.1),"Exact priority becomes ready on native hull qualification")
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0.3);f.A.nativeRestore(state)
+ check(not f.A.nativePriorityReady(a.target,0.3),"expired priority lease cannot remain ready")
+ f=fixture();f.noRange=true;a=f.actor(2);accepted=f.A.nativePriority(a.target,0,1)
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+ check(accepted and f.A.nativePriorityReady(a.target,0) and f.nearCalls==0,"explicit priority needs no whole-fleet index fallback")
+ f=fixture();a=f.actor(2);a.allowed=false;accepted=f.A.nativePriority(a.target,0,1)
+ check(not accepted and f.adds==0,"friendly/invalid explicit target is rejected without native state mutation")
+ f=fixture();a=f.actor(2);a.target.hull=nil
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0.1);f.A.nativeRestore(state)
+ check(f.adds==1 and #f.warnings==1 and f.all.Count==0,"missing Exact hull degrades only that ship to a reusable native volume")
+ f=fixture();f.mode=2;a=f.actor(2,100)
+ local originalObstacle={id=888,isObstacle=true,enabled=true,transform=a.transform,volumes={items={{center=v(),half=v(4,4,4)}},Count=1}}
+ a.target.hull.obstacle=originalObstacle;a.object.obstacle=originalObstacle;f.all.items={originalObstacle};f.all.Count=1
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+ f.frame=2;a.position=v(-100);a.transform.position=a.position;f.collision.hasLastPosition=true;f.collision.lastPosition=v()
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0.1);f.A.nativeRestore(state)
+ check(f.placed==nil and originalObstacle.transform.position.x==-100 and f.all.Count==1,"existing native obstacle owners are never rewound for NPC-only crossing")
+ f=fixture();a=f.actor(2);f.A.nativePriority(a.target,0,0.5)
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+ check(f.patchInstalls==1 and f.A.nativeStatistics.skillSweepPatchActive,"Exact priority owns one temporary native sweep recorder")
+ f.A.nativePriority(a.target,0.1,0.5);state=f.A.nativePrepare(f.collision,f.player,f.config,0.1);f.A.nativeRestore(state)
+ check(f.patchInstalls==1 and f.copies==1,"renewing same target only extends lease and never reinstalls/refreshes")
+ f.A.nativeClearPriority(a.target);check(f.patchRemoves==1 and not f.A.nativeStatistics.skillSweepPatchActive,"clearing skill restores original sweep method")
+ f=fixture();a=f.actor(2);f.A.nativePriority(a.target,0,1);state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+ f.mode=1;check(not f.A.nativePriorityReady(a.target,0.1),"mode change invalidates prior readiness before native preparation")
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0.1);f.A.nativeRestore(state)
+ check(f.patchRemoves==1 and f.A.nativePriorityReady(a.target,0.1),"switching to primitive mode removes recorder and prepares a native volume")
+ f=fixture();f.mode=1;a=f.actor(2);f.A.nativePriority(a.target,0,1);state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+ check(f.patchInstalls==nil,"primitive modes need no dynamic mesh sweep recorder")
+ f=fixture();a=f.actor(2);f.A.nativePriority(a.target,0,0.25);state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0.3);f.A.nativeRestore(state)
+ check(f.patchRemoves==1,"expired skill lease removes native sweep recorder")
+ f=fixture();a=f.actor(2);f.A.nativePriority(a.target,0,1);state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
+ f.failOff=true;f.A.nativeClearPriority(a.target);check(f.A.nativeStatistics.skillSweepPatchActive,"failed off retains retryable recorder ownership")
+ state=f.A.nativePrepare(f.collision,f.player,f.config,0.1);f.A.nativeRestore(state)
+ check(f.patchRemoves==1 and not f.A.nativeStatistics.skillSweepPatchActive,"next scope retries failed recorder removal")
+ local function stoppedFixture(sphere)
+  local x=fixture();local enemy=x.actor(2,31);x.collision.probe.radius=sphere and 3 or 10
+  if sphere then x.shape.size=nil;x.shape.radius=3 end
+  x.A.nativePriority(enemy.target,0,1);x.player.position=v(40);x.player.transform.position=x.player.position
+  local owned=x.A.nativePrepare(x.collision,x.player,x.config,0)
+  local recorder;for _,fn in pairs(x.patchFns) do recorder=fn end
+  local originals=0
+  recorder(function() originals=originals+1;x.player.position=v(sphere and 27 or 20);x.player.transform.position=x.player.position end,x.collision)
+  check(originals==1 and x.A.nativeRefinePending(),"only actual native sweep stop records a skill refinement")
+  x.castHit={collider=enemy.collider,distance=sphere and 0.002 or 8.882}
+  return x,enemy,owned,recorder
+ end
+ f,a,state=stoppedFixture(false)
+ local refined,tested=f.A.nativeRefinePriority(f.collision,f.player,f.config,16)
+ check(refined and tested==1 and math.abs(f.player.position.x-28.882)<1e-7,"actual native BoxCast advances only to target surface")
+ check(f.lastCast.n==8 and f.lastCast[4]==nil and f.lastCast[7]==16777216 and f.lastCast[8]==1,"BoxCast uses explicit middle out placeholder and native hull mask")
+ check((f.reads.overlaps or 0)==0 and f.physics==0,"skill mesh refinement reads no 32/64 native arrays")
+ f.A.nativeFinishRefine(f.collision,f.player);check(f.collision.lastPosition.x==f.player.position.x,"native sweep history follows refined player contact")
+ f.A.nativeRestore(state);f.A.nativeReset();check(f.patchRemoves==1 and f.all.Count==0,"scene/reset removes dynamic recorder and restores owned fields")
+ f,a,state=stoppedFixture(false)
+ for i=2,9 do f.collision.shapes[i]={id=200+i,enabled=true,center=v(),size=v(2,3,4),transform=f.player.transform} end
+ f.collision.SmepShapeCount=9;refined,tested=f.A.nativeRefinePriority(f.collision,f.player,f.config,16)
+ check(refined and tested==8 and f.castCalls==8,"skill refinement never casts more than eight native player boxes")
+ f.A.nativeRestore(state);f.A.nativeReset()
+ f,a,state=stoppedFixture(false)
+ for i=2,8 do f.collision.shapes[i]={id=200+i,enabled=true,center=v(),size=v(2,3,4),transform=f.player.transform} end
+ f.collision.SmepShapeCount=8
+ f.castAnswer=function(_,index) if index==8 then return true,{collider={body={target={id=999}}},distance=1} end;return true,f.castHit end
+ refined,tested=f.A.nativeRefinePriority(f.collision,f.player,f.config,16)
+ check(not refined and tested==8 and f.places==nil,"nearest blocker from any player hull slice prevents refinement")
+ f.A.nativeRestore(state);f.A.nativeReset()
+ f,a,state=stoppedFixture(false);f.castHit.collider={body={target={id=999}},transform={}}
+ refined,tested=f.A.nativeRefinePriority(f.collision,f.player,f.config,16)
+ check(not refined and tested==1 and f.places==nil,"first environment/friendly collider blocks skill refinement")
+ f.A.nativeRestore(state);f.A.nativeReset()
+ f,a,state=stoppedFixture(false);f.castHit.collider={body={target={id=1}},transform={}};f.castHit.distance=0
+ refined,tested=f.A.nativeRefinePriority(f.collision,f.player,f.config,16)
+ check(not refined and f.places==nil,"own player hull at zero distance is safely rejected without changing layers")
+ f.A.nativeRestore(state);f.A.nativeReset()
+ f,a,state=stoppedFixture(false);f.player.position=v(20.01);f.player.transform.position=f.player.position
+ refined,tested=f.A.nativeRefinePriority(f.collision,f.player,f.config,16)
+ check(not refined and tested==0 and f.castCalls==nil,"other post-sweep displacement invalidates refinement proof")
+ f.A.nativeRestore(state);f.A.nativeReset()
+ f,a,state=stoppedFixture(false);refined,tested=f.A.nativeRefinePriority(f.collision,f.player,f.config,1)
+ check(not refined and tested==0 and f.castCalls==nil,"refinement reserves real Ram association budget")
+ f.A.nativeRestore(state);f.A.nativeReset()
+ f,a,state=stoppedFixture(true);refined,tested=f.A.nativeRefinePriority(f.collision,f.player,f.config,16)
+ check(refined and tested==2 and f.physics==1 and f.lastCast[4]==nil,"sphere-only native stop requires actual penetration confirmation")
+ f.A.nativeRestore(state);f.A.nativeReset()
+ f,a,state=stoppedFixture(true);f.shape.center=v(-2);f.castHit.distance=2.002
+ refined,tested=f.A.nativeRefinePriority(f.collision,f.player,f.config,16)
+ check(refined and math.abs(f.lastCast[1].x-24.998)<1e-7,"sphere cast uses transformed nonzero collider center")
+ check(math.abs(f.lastPhysics[2].x-29.002)<1e-7,"sphere penetration uses transform pose rather than applying collider center twice")
+ f.A.nativeRestore(state);f.A.nativeReset()
+ f,a,state=stoppedFixture(true);f.answer=function() return false,v(-1),0 end
+ refined,tested=f.A.nativeRefinePriority(f.collision,f.player,f.config,16)
+ check(not refined and tested==2 and f.places==nil,"unconfirmed sphere tangent never becomes fake collision damage")
+ f.A.nativeRestore(state);f.A.nativeReset()
+ f=fixture();a=f.actor(2);f.A.nativePriority(a.target,0,1);state=f.A.nativePrepare(f.collision,f.player,f.config,0)
+ local recorder;for _,fn in pairs(f.patchFns) do recorder=fn end
+ local originalCalls=0;local ok=pcall(recorder,function() originalCalls=originalCalls+1;error("native sweep failure") end,f.collision)
+ check(not ok and originalCalls==1 and not f.A.nativeRefinePending(),"throwing native sweep is never rerun or recorded")
+ f.A.nativeRestore(state);f.A.nativeReset();check(f.patchRemoves==1,"exception cleanup restores temporary sweep recorder")
  return {checks=checks}
 end

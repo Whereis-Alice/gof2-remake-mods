@@ -33,7 +33,7 @@ function M.new(game)
         return value,second,third
     end
     function A.log(text)
-        pcall(game.log,"GoF2 Re 敌我碰撞伤害",tostring(text))
+        pcall(game.log,"GoF2 Re 冲撞作战系统",tostring(text))
     end
     function A.notice(text) pcall(game.message,text) end
     function A.warn(key,text)

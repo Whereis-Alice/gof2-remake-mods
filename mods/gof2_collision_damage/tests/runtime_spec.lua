@@ -26,12 +26,22 @@ return function(Runtime,geometry,balance,mainSource)
   function A.nativeNpcVelocity(a) return a.velocity or v() end
   function A.nativeMass(a) return a.mass or 1 end
   function A.baseHull(a) return a.baseHull end
-  function A.nativePrepare() f.prepares=f.prepares+1;f.proxy=true;f.state={};return f.state end
+  function A.nativePrepare() f.prepares=f.prepares+1;f.proxy=true;f.state={};if f.priority then f.priority.ready=true end;return f.state end
   function A.nativeRestore(state) if state then f.restores=f.restores+1;f.restoredState=state;f.proxy=false end end
   function A.nativeRamContact(_,_,_,_,budget) f.contactCalls=(f.contactCalls or 0)+1;if budget<=0 then return nil,0 end;f.physics=f.physics+1;return f.match and f.enemy or nil,1 end
   function A.nativeObstacleActor(o) return o.actor end
   function A.obstacleTarget(o) return o.target end
-  function A.nativeReset() f.proxy=false end
+  function A.nativePriority(target,clock,ttl)
+   if target~=f.enemy.target then return false,"invalid-target" end
+   f.priority={target=target,expires=clock+ttl,ready=f.priority and f.priority.ready or false};return true
+  end
+  function A.nativePriorityReady(target,clock) return f.priority and f.priority.target==target and f.priority.expires>=clock and f.priority.ready or false end
+  function A.nativeClearPriority(target) if f.priority and (target==nil or target==f.priority.target) then f.priority=nil end end
+  function A.nativeRefinePending() return f.refinePending==true end
+  function A.nativeRefinePriority(_,_,_,budget) f.refines=(f.refines or 0)+1;check(budget==f.config.maxNativeTests-f.runtime.statistics.nativeTests,"refine receives remaining shared native budget");if f.refineError then error("refine callback failure") end;return f.refineSuccess,2 end
+  function A.call(_,method,arg) if method=="CheckHulls" then f.extraChecks=(f.extraChecks or 0)+1;f.runtime.checkHulls(function(object) f.ram(object) end,f.player.collision,arg) end end
+  function A.nativeFinishRefine() f.finishes=(f.finishes or 0)+1 end
+  function A.nativeReset() f.proxy=false;f.priority=nil end
   function A.nativeGrace(_,seconds) f.graceCalls=(f.graceCalls or 0)+1;f.grace=math.max(f.grace or 0,seconds) end
   function A.damage(a,amount,byNpc,normal)
    f.damage[#f.damage+1]={actor=a,amount=amount,byNpc=byNpc,normal=normal}
@@ -136,10 +146,47 @@ return function(Runtime,geometry,balance,mainSource)
  f=fixture();for i=1,100 do f.next(false) end
  check(f.originals==100 and f.hullOriginals==200 and f.prepares==100 and f.restores==100,"empty frames only enter frame and hull scopes")
  check(f.physics==0 and (f.contactCalls or 0)==0 and #f.damage==0,"empty Exact frames never scan buffers, add Physics or invent damage")
+ check(f.refines==nil,"ordinary Exact frames never enter equipment refinement")
+ f=fixture();local accepted=f.runtime.priority(f.enemy.target,0.5)
+ check(accepted and not f.runtime.priorityReady(f.enemy.target),"priority skill waits for native preparation")
+ f.next(false);check(f.runtime.priorityReady(f.enemy.target),"skill priority becomes ready after native scope")
+ local generation=f.runtime.generation
+ f.runtime.nativeUpdate(function()
+  f.runtime.clearPriority(f.enemy.target)
+  check(f.proxy and f.runtime.generation==generation,"clearing priority cannot reset an active native frame")
+ end,f.player.collision)
+ check(not f.proxy and not f.runtime.priorityReady(f.enemy.target),"cleared lease is reflected after native restoration")
+ for _,flag in ipairs({"paused","scene","player","ready"}) do
+  f=fixture();if flag=="paused" then f.dt=0 elseif flag=="scene" then f.scene="Station" elseif flag=="player" then f.player.allowed=false else f.runtime.ready=false end
+  check(not f.runtime.priority(f.enemy.target,1) and not f.runtime.priorityReady(f.enemy.target),"inactive skill backend refuses priority: "..flag)
+ end
+ f=fixture();local notifications=0
+ local unsubscribe=f.runtime.onHit(function(target,speed,playerRaw,npcRaw,id)
+  notifications=notifications+1
+  check(target==f.enemy.target and #f.damage==2,"hit subscriber runs only after both damage submissions")
+  near(speed,100,"subscriber receives native relative speed");near(playerRaw,dp,"subscriber receives player raw damage");near(npcRaw,dn,"subscriber receives NPC raw damage")
+  local prior=f.runtime.generation;f.runtime.clearPriority(target);check(f.runtime.generation==prior,"subscriber lease clear never changes generation")
+ end)
+ f.runtime.priority(f.enemy.target,1);f.next(true);check(notifications==1 and not f.proxy,"equipment hit callback safely ends its lease")
+ unsubscribe();for i=1,6 do f.next(false) end;f.next(true);check(notifications==1 and #f.damage==4,"hit subscription can be removed without changing collision damage")
+ f=fixture();notifications=0;f.runtime.onHit(function() notifications=notifications+1 end)
+ f.onDamage=function() f.runtime.reset(true) end;f.next(true)
+ check(notifications==0 and #f.damage==1,"scene/epoch change before bilateral completion never notifies equipment")
+ f=fixture();f.runtime.onHit(function() error("subscriber failure") end);f.next(true)
+ check(#f.damage==2 and (f.ramOriginal or 0)==0 and #f.logs>0,"subscriber exception cannot rerun damage or native Ram")
+ f=fixture();f.refinePending=true;f.refineSuccess=true;f.next(false)
+ check(f.refines==1 and f.extraChecks==1 and f.finishes==1,"actual skill refinement reruns only native narrow phase")
+ check(#f.damage==2 and f.runtime.statistics.nativeTests==3 and f.runtime.statistics.skillTests==2,"skill casts and real Ram share one native query budget")
+ f=fixture();f.refinePending=true;f.refineSuccess=true;f.next(true)
+ check(f.refines==nil and #f.damage==2,"existing actual native Ram suppresses skill refinement")
+ f=fixture();f.refinePending=true;f.refineSuccess=true;f.runtime.nativeUpdate(function(self) f.ram(self) end,f.player.collision)
+ check(f.refines==nil and f.ramOriginal==1,"unclassified environment Ram also suppresses skill refinement")
+ f=fixture();f.refinePending=true;f.refineError=true
+ ok=pcall(f.next,false);check(not ok and not f.proxy and f.restores==1,"skill refinement failure still restores native scope")
  if mainSource then
-  f=fixture();local hooks,events,commands={},{},{};local game={config={}}
+  f=fixture();local hooks,events,commands,signatures={},{},{},{};local game={config={}}
   function game.readJson() return f.config end
-  function game.patch(class,method,fn) hooks[class.."."..method]=fn;return class.."."..method end
+  function game.patch(class,method,fn,signature) hooks[class.."."..method]=fn;signatures[class.."."..method]=signature;return class.."."..method end
   function game.off() end
   function game.on(name,fn) events[name]=fn end
   function game.addCommand(name,fn) commands[name]=fn end
@@ -147,16 +194,26 @@ return function(Runtime,geometry,balance,mainSource)
   function game.ship() return nil end
   function game.type() return {__new=v} end
   local savedGame=_G.game;_G.game=game
-  local names={"lib.adapter","lib.native","lib.runtime","lib.geometry","lib.balance"};local saved={}
+  local names={"lib.adapter","lib.native","lib.runtime","lib.geometry","lib.balance","lib.ram_equipment"};local saved={}
   for _,name in ipairs(names) do saved[name]={package.loaded[name],package.preload[name]};package.loaded[name]=nil end
   package.preload["lib.adapter"]=function() return {new=function() return f.adapter end} end
   package.preload["lib.native"]=function() return {attach=function(a) return a end} end
   package.preload["lib.runtime"]=function() return {new=function(...) f.mainRuntime=Runtime.new(...);return f.mainRuntime end} end
+  package.preload["lib.ram_equipment"]=function() return {new=function(_,a,r)
+   check(a==f.adapter and r==f.mainRuntime,"main shares its native adapter/runtime with equipment")
+   local e={ready=true}
+   function e.tick() f.equipmentTicks=(f.equipmentTicks or 0)+1 end
+   function e.reset() end;function e.database() end;function e.status() return {phase="idle",errors=0} end
+   for _,name in ipairs({"canFire","fire","ending","use"}) do e[name]=function(original,...) return original(...) end end
+   return e
+  end} end
   package.preload["lib.geometry"]=function() return geometry end;package.preload["lib.balance"]=function() return balance end
   local loaded,err=pcall(assert(load(mainSource,"@scripts/main.lua")))
   for _,name in ipairs(names) do package.loaded[name],package.preload[name]=saved[name][1],saved[name][2] end
   check(loaded,"actual main initializes: "..tostring(err))
-  local count=0;for _ in pairs(hooks) do count=count+1 end;check(count==4,"exactly four patches installed")
+  local count=0;for _ in pairs(hooks) do count=count+1 end;check(count==8,"four collision and four rare equipment patches installed")
+  for _,name in ipairs({"CanFire","Fire","End","Use"}) do check(hooks["GoF2Remake.Flight.PlayerDevices."..name]~=nil,"rare equipment method is present: "..name) end
+  check(signatures["GoF2Remake.Flight.PlayerDevices.Use"]=="int, bool","equipment Use overload is explicit")
   for _,name in ipairs({"GoF2Remake.World.NpcShip.Update","GoF2Remake.Flight.ShipController.Update","GoF2Remake.Flight.PlayerCollision.Solid",
    "GoF2Remake.Flight.PlayerCollision.PushOutOfHulls","GoF2Remake.Flight.PlayerCollision.SweepHulls","GoF2Remake.World.NpcShip.SeparateSmepNpcFromPlayer",
    "GoF2Remake.Flight.Obstacle.Touches"}) do check(hooks[name]==nil,"hot patch removed: "..name) end
@@ -169,9 +226,10 @@ return function(Runtime,geometry,balance,mainSource)
     for _,landmarks in ipairs({true,false}) do patchCalls=patchCalls+1;hulls(function()
      for shape=1,8 do for collider=1,32 do local nativeSolid=true end end
     end,self,landmarks) end
-   end,f.player.collision);events.lateUpdate(f.dt)
+   end,f.player.collision);events.update(f.dt);events.lateUpdate(f.dt)
   end
   check(patchCalls==300 and f.physics==0 and #f.damage==0,"100 empty Exact frames have 300 patch entries despite dense native inner loops")
+  check(f.equipmentTicks==100,"main runs equipment update without adding per-NPC collision entries")
   f.frame=101;update(function(self) hulls(function(object) ram(function() error("cannot double damage") end,object,v(-1)) end,self,false) end,f.player.collision)
   check(#f.damage==2,"actual main settles native enemy contact")
   check(commands.gof2collision~=nil,"diagnostics remain registered")

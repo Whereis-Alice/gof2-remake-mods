@@ -1,0 +1,86 @@
+[
+  {
+    "id": "inertial_ram_1",
+    "base": 91,
+    "name": {
+      "zh": "惯性制导冲撞器 I",
+      "en": "Inertial Guidance Ram I"
+    },
+    "description": {
+      "zh": "将目标锁定数据接入常规推进回路，以短时电容脉冲执行近距追踪冲撞。约0.5秒校准后开始制导，基准冲刺速度280米/秒，启动距离800米；总运行窗口4秒，含校准，结束后35秒重新充能。可与普通加速器同时装备，撞击由舰体、护盾和装甲承担。该系列及其它同类牵引设备只能装备一件。",
+      "en": "Links target-lock data to conventional propulsion for a short guided ramming burst. Starts guidance after about 0.5 seconds of calibration, with a baseline speed of 280 m/s and an 800 m activation range. Its 4-second total run includes calibration; it recharges for 35 seconds afterward. Works alongside a normal booster; the hull, shield and armor absorb the impact. Only one device of this series or the same hook-device type can be mounted."
+    },
+    "techLevel": 4,
+    "occurrence": 35,
+    "stock": 1,
+    "price": [45000, 49500],
+    "defaultEconomy": {
+      "price": [45000, 49500]
+    },
+    "alwaysSoldAt": 20,
+    "icon": "gof2:item_071",
+    "stats": {
+      "cabinSize": 0,
+      "device": 16,
+      "deviceCooldownMs": 35000,
+      "deviceDurationMs": 4000,
+      "deviceRadius": 16000
+    }
+  },
+  {
+    "id": "inertial_ram_2",
+    "base": 91,
+    "name": {
+      "zh": "惯性制导冲撞器 II",
+      "en": "Inertial Guidance Ram II"
+    },
+    "description": {
+      "zh": "升级预测制导回路，在更长接近距离内持续修正目标航迹。约0.5秒校准后开始制导，基准冲刺速度360米/秒，启动距离1200米；总运行窗口4.5秒，含校准，结束后28秒重新充能。可与普通加速器同时装备，较高速度也会增加自身承受的碰撞风险。该系列及其它同类牵引设备只能装备一件。",
+      "en": "An improved prediction circuit sustains guidance over a longer approach. Starts guidance after about 0.5 seconds of calibration, with a baseline speed of 360 m/s and a 1200 m activation range. Its 4.5-second total run includes calibration; it recharges for 28 seconds afterward. Works alongside a normal booster; the higher speed increases your own collision risk. Only one device of this series or the same hook-device type can be mounted."
+    },
+    "techLevel": 6,
+    "occurrence": 20,
+    "stock": 1,
+    "price": [135000, 148500],
+    "defaultEconomy": {
+      "price": [135000, 148500]
+    },
+    "alwaysSoldAt": 0,
+    "icon": "gof2:item_073",
+    "stats": {
+      "cabinSize": 0,
+      "device": 16,
+      "deviceCooldownMs": 28000,
+      "deviceDurationMs": 4500,
+      "deviceRadius": 24000
+    }
+  },
+  {
+    "id": "inertial_ram_3",
+    "base": 91,
+    "name": {
+      "zh": "惯性制导冲撞器 III",
+      "en": "Inertial Guidance Ram III"
+    },
+    "description": {
+      "zh": "更大的脉冲电容与高速航迹更新维持较长的截击窗口。约0.5秒校准后开始制导，基准冲刺速度450米/秒，启动距离1600米；总运行窗口5秒，含校准，结束后22秒重新充能。可与普通加速器同时装备，舰船自身的操纵能力与结构强度仍决定冲撞表现。该系列及其它同类牵引设备只能装备一件。",
+      "en": "A larger pulse capacitor and rapid trajectory updates sustain a longer interception window. Starts guidance after about 0.5 seconds of calibration, with a baseline speed of 450 m/s and a 1600 m activation range. Its 5-second total run includes calibration; it recharges for 22 seconds afterward. Works alongside a normal booster; the ship's handling and structural strength determine its ramming performance. Only one device of this series or the same hook-device type can be mounted."
+    },
+    "techLevel": 8,
+    "occurrence": 10,
+    "stock": 1,
+    "price": [360000, 396000],
+    "defaultEconomy": {
+      "price": [360000, 396000]
+    },
+    "alwaysSoldAt": 10,
+    "icon": "gof2:item_195",
+    "stats": {
+      "cabinSize": 0,
+      "device": 16,
+      "deviceCooldownMs": 22000,
+      "deviceDurationMs": 5000,
+      "deviceRadius": 32000
+    }
+  }
+]

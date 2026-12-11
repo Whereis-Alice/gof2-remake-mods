@@ -1,10 +1,12 @@
 {
   "id": "gof2_collision_damage",
-  "name": "GoF2 Re 敌我碰撞伤害",
-  "version": "1.0.2",
+  "name": "GoF2 Re 冲撞作战系统",
+  "version": "1.1.0",
   "author": "狐狸",
+  "preview": "preview.png",
+  "credits": "封面：原版 GoF2 Remake 舰船网格与贴图；离线渲染、排版：狐狸。制导设备复用原生推进外观和加速器音效。",
   "description": {
-    "zh": "单人敌我双向碰撞伤害。1.0.2移除逐候选、逐船体分段和全SMEP舰队的Lua检测钩子，真实碰撞优先由原版C#网格流程执行；提高中速冲撞伤害，按双方共享结构基准限制重船反伤。保留护盾装甲、队友保护、伤害上限及折跃过滤。",
-    "en": "Reciprocal player/hostile collision damage in single-player. Version 1.0.2 removes per-candidate, per-hull-slice and fleet-wide SMEP Lua hooks, prioritizes native mesh contact, and strengthens medium-speed ramming with a bounded shared hull baseline. Preserves native damage handling, friendly protection and teleport filtering."
+    "zh": "将敌我双向碰撞与三档惯性制导冲撞器融入单人战斗。锁定敌舰后，从原生设备菜单启动短时追踪冲刺，以舰体、护盾和装甲承担撞击风险。支持真实、混合及原版碰撞模式，保留体型权重、伤害上限、队友与剧情保护；采用火控预测和推进矢量技术设定，复用原作推进外观与音效。",
+    "en": "Adds reciprocal collision combat and three inertial-guidance ram devices to single-player. Lock a hostile ship and activate a device through the native device UI for a short guided propulsion burst; shields, armor and hull absorb the impact. Supports Exact, Mixed and Original collision modes with bounded damage and friendly/story protection, using a propulsion and fire-control theme and native effects."
   }
 }

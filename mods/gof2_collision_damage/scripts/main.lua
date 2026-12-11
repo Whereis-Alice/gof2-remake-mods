@@ -1,4 +1,4 @@
--- GoF2 Re 敌我碰撞伤害 1.0.2. Lua 5.2 / MoonSharp, single player.
+-- GoF2 Re 冲撞作战系统 1.1.0. Lua 5.2 / MoonSharp, single player.
 local adapter=require("lib.native").attach(require("lib.adapter").new(game),game)
 local balance=require("lib.balance")
 local defaults=game.readJson("data/settings.json") or {}
@@ -19,7 +19,7 @@ local function settings()
     c.teleportSpeedMps=number("teleportSpeedMps",3000,1500,10000)
     c.refreshSeconds=number("refreshSeconds",0.25,0.1,1)
     c.contactSkinMeters=number("contactSkinMeters",0.12,0,0.25)
-    c.maxCandidates=math.floor(number("maxCandidates",4,1,6))
+    c.maxCandidates=math.floor(number("maxCandidates",4,1,4))
     c.maxNativeTests=math.floor(number("maxNativeTests",16,1,16))
     c.massOverrides={}
     if type(raw.massOverrides)=="table" then
@@ -37,19 +37,25 @@ local function settings()
     return c
 end
 local runtime=require("lib.runtime").new(adapter,settings(),nil,balance)
+local equipment=require("lib.ram_equipment").new(game,adapter,runtime)
 local handles={}
+local function pause()
+    pcall(equipment.reset)
+    equipment.ready=false
+    runtime.ready=false
+    runtime.reset(false)
+end
 local function safe(fn,...)
     local ok,err=pcall(fn,...)
     if not ok then
         runtime.statistics.errors=runtime.statistics.errors+1
         adapter.warn("runtime",err)
-        runtime.ready=false
-        runtime.reset(false)
-        adapter.notice("敌我碰撞伤害已暂停：脚本接口异常，请查看模组日志。")
+        pause()
+        adapter.notice("冲撞作战系统已暂停：脚本接口异常，请查看模组日志。")
     end
 end
-local function install(class,method,fn)
-    local ok,handle=pcall(game.patch,class,method,fn)
+local function install(class,method,fn,signature)
+    local ok,handle=pcall(game.patch,class,method,fn,signature)
     if not ok then adapter.log("无法安装补丁 "..class.."."..method..": "..tostring(handle)); return false end
     handles[#handles+1]=handle
     return true
@@ -61,8 +67,7 @@ local function protect(fn,original,...)
     local result=table.pack(pcall(fn,once,...))
     if not result[1] then
         runtime.statistics.errors=runtime.statistics.errors+1
-        runtime.ready=false
-        runtime.reset(false)
+        pause()
         adapter.warn("native-runtime",result[2])
         if not called then return original(...) end
         error(result[2])
@@ -88,11 +93,31 @@ if not ready then
     handles={}
     adapter.log("本机接口不兼容，模组未接管任何原生碰撞处理。")
 end
-game.on("lateUpdate",function(dt) safe(runtime.tick,dt) end)
-for _,event in ipairs({"scene","space","station","gameLoaded","playerDestroyed"}) do
-    game.on(event,function() runtime.reset(true) end)
+local equipmentReady=true
+equipmentReady=install("GoF2Remake.Flight.PlayerDevices","CanFire",function(original,self,entry)
+    return protect(equipment.canFire,original,self,entry)
+end) and equipmentReady
+equipmentReady=install("GoF2Remake.Flight.PlayerDevices","Fire",function(original,self,entry)
+    return protect(equipment.fire,original,self,entry)
+end) and equipmentReady
+equipmentReady=install("GoF2Remake.Flight.PlayerDevices","End",function(original,self,entry)
+    return protect(equipment.ending,original,self,entry)
+end) and equipmentReady
+equipmentReady=install("GoF2Remake.Flight.PlayerDevices","Use",function(original,self,slot,longRange)
+    return protect(equipment.use,original,self,slot,longRange)
+end,"int, bool") and equipmentReady
+equipment.ready=ready and equipmentReady
+if ready and not equipmentReady then
+    equipment.reset()
+    adapter.log("原生主动设备接口不兼容，制导冲撞装备暂停；请查看模组日志。")
 end
-game.on("stop",function() runtime.ready=false; runtime.reset(true) end)
+game.on("update",function(dt) safe(equipment.tick,dt) end)
+game.on("lateUpdate",function(dt) safe(runtime.tick,dt) end)
+game.on("database",function(db) safe(equipment.database,db) end)
+for _,event in ipairs({"scene","space","station","gameLoaded","playerDestroyed"}) do
+    game.on(event,function() equipment.reset(); runtime.reset(true) end)
+end
+game.on("stop",function() equipment.ready=false; equipment.reset(); runtime.ready=false; runtime.reset(true) end)
 
 game.addCommand("gof2collision",function(args)
     local command,value=tostring(args or ""):match("^%s*(%S*)%s*(.-)%s*$")
@@ -109,12 +134,13 @@ game.addCommand("gof2collision",function(args)
         return "/gof2collision status | on | off | debug on/off | cap 0.01..0.50 | reset"
     end
     if command~="status" and command~="" then
-        game.saveConfig(); runtime.config=settings(); runtime.reset(false)
+        game.saveConfig(); equipment.reset(); runtime.config=settings(); runtime.reset(false)
     end
     local s=runtime.statistics
     local n=adapter.nativeStatistics or {}
-    return string.format("敌我碰撞伤害 1.0.2：%s；接口%s；候选 %d；索引刷新 %d；结算 %d；本帧细检 %d/16、缓冲读取 %d；异常 %d。",
+    local e=equipment.status()
+    return string.format("冲撞作战系统 1.1.0：%s；接口%s；模式%s；候选 %d；结算 %d；本帧细检 %d/16、体积查询 %d；冲撞器%s；异常 %d。",
         runtime.config.enabled and "开启" or "关闭",runtime.ready and "就绪" or "未接管",
-        n.candidates or 0,n.refreshes or 0,s.hits,s.nativeTests,s.bufferReads,s.errors)
+        tostring(n.mode or "未知"),n.candidates or 0,s.hits,s.nativeTests,s.volumeQueries or 0,e.phase,s.errors+(e.errors or 0))
 end)
-adapter.log("1.0.2 已加载；只在玩家原生碰撞阶段挂接临时接触资格，结束即归还；近域每0.25秒最多4敌舰；空接触帧不读取碰撞数组或进行额外Physics细检。")
+adapter.log("1.1.0 已加载；原生碰撞、三档惯性制导冲撞器；锁定敌舰后使用原生设备菜单或对应装置键，默认前3槽4/5/6，再按取消。")

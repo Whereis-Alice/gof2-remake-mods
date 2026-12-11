@@ -1,0 +1,435 @@
+-- Inertial guidance equipment. Native Device UI/cooldown and native flight move.
+-- This module never calls Target.Damage, moves NPCs, or scans the fleet.
+local M={}
+M.specs={
+    {key="gof2_collision_damage:inertial_ram_1",speed=280,maxSpeed=900,range=800,duration=4,charge=0.5,boostFactor=2.8,soundSlot=1},
+    {key="gof2_collision_damage:inertial_ram_2",speed=360,maxSpeed=1050,range=1200,duration=4.5,charge=0.5,boostFactor=3.6,soundSlot=3},
+    {key="gof2_collision_damage:inertial_ram_3",speed=450,maxSpeed=1200,range=1600,duration=5,charge=0.5,boostFactor=4.5,soundSlot=5},
+}
+local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
+local function vec(v)
+    if not v then return nil end
+    local ok,x,y,z=pcall(function() return v.x,v.y,v.z end)
+    if ok and finite(x) and finite(y) and finite(z) then return {x=x,y=y,z=z} end
+end
+local function add(a,b) return {x=a.x+b.x,y=a.y+b.y,z=a.z+b.z} end
+local function sub(a,b) return {x=a.x-b.x,y=a.y-b.y,z=a.z-b.z} end
+local function mul(a,n) return {x=a.x*n,y=a.y*n,z=a.z*n} end
+local function dot(a,b) return a.x*b.x+a.y*b.y+a.z*b.z end
+local function len(a) return math.sqrt(dot(a,a)) end
+function M.new(game,A,R,specs)
+    specs=specs or M.specs
+    local E={ready=true,state=nil,last="待机",statistics={started=0,hits=0,cancelled=0,errors=0}}
+    local Vector=game.type("UnityEngine.Vector3")
+    local function clr(v) return Vector.__new(v.x,v.y,v.z) end
+    local indices,lookedUp={},false
+    local function field(o,k,default) return A.field(o,k,default) end
+    local function set(o,k,v) return game.setField(o,k,v) end
+    local function call(o,m,...) return game.call(o,m,...) end
+    local function notice(text)
+        E.last=text
+        if A.notice then A.notice(text) elseif game.message then game.message(text) end
+    end
+    local function warn(text)
+        E.statistics.errors=E.statistics.errors+1
+        if A.warn then A.warn("ram-equipment",text) elseif A.log then A.log(text) end
+    end
+    local function resolve()
+        if lookedUp then return end
+        lookedUp=true
+        for _,s in ipairs(specs) do
+            local ok,index=pcall(game.item,s.key)
+            if ok and finite(index) and index>=0 then indices[index]=s end
+        end
+    end
+    local function specOf(entry)
+        resolve()
+        local index=field(field(entry,"item"),"index")
+        return finite(index) and indices[index] or nil
+    end
+    local function locked(devices)
+        local weapons=field(devices,"weapons")
+        return weapons and field(weapons,"LockTarget") or nil
+    end
+    local function position(target)
+        return vec(field(field(target,"transform"),"position"))
+    end
+    local function actor(target)
+        local object=target and A.component(target,"GoF2Remake.World.NpcShip")
+        return object and A.npc(object) or nil
+    end
+    local function targetAllowed(target)
+        if not target or not field(target,"Alive",false) or not field(target,"isShip",false)
+            or field(target,"isPlayer",false) or not field(target,"hostileToPlayer",false)
+            or field(target,"phased",false) or field(target,"playerProof",false)
+            or field(target,"invulnerable",false) or not field(target,"isActiveAndEnabled",false)
+            or field(target,"forwardTo")~=nil then return false end
+        local a=actor(target)
+        return a and A.npcAllowed(a) and a or false
+    end
+    local function playerAllowed(player)
+        local dt=A.dt and A.dt() or field("UnityEngine.Time","deltaTime",0)
+        return finite(dt) and dt>0 and dt<=0.25
+            and E.ready and R.ready and R.config.enabled and R.active()
+            and A.playerAllowed(player)
+            and not field("GoF2Remake.Flight.Navigation","InputHalted",false)
+            and not field("GoF2Remake.Flight.Navigation","Cruising",false)
+            and not field(player and player.object,"steeringLocked",false)
+    end
+    local function actualSpeed(player)
+        local speed=field(player.object,"SpeedMetersPerSecond",0)
+        if not finite(speed) or speed<0 then speed=0 end
+        local model=field(player.object,"Model")
+        local units=field(player.object,"metersPerUnit",0.05)
+        if not finite(units) or units<=0 then units=0.05 end
+        local top=field(model,"TopSpeed",0)*units*1000
+        if not finite(top) or top<0 then top=0 end
+        return speed,top
+    end
+    local function geometry(npc)
+        if not A.nativeHull then return nil end
+        local ok,hull=pcall(A.nativeHull,npc)
+        return ok and hull or nil
+    end
+    local function surface(target,npc,hull,p)
+        local t=position(target)
+        if not t then return nil end
+        local r=field(target,"radius",10)
+        if not finite(r) or r<1 then r=1 end
+        if hull and vec(hull.center) and vec(hull.half) then
+            local ok,center=pcall(call,npc.transform,"TransformPoint",clr(hull.center))
+            center=ok and vec(center)
+            if center then t=center end
+            local d=sub(p,t)
+            local length=len(d)
+            if length>1e-6 then
+                local dir=mul(d,1/length)
+                local yes,localDir=pcall(call,npc.transform,"InverseTransformDirection",clr(dir))
+                dir=yes and vec(localDir) or dir
+                if dir then
+                    local h=hull.half
+                    local reach=math.huge
+                    for _,k in ipairs({"x","y","z"}) do
+                        if math.abs(dir[k])>1e-6 then reach=math.min(reach,h[k]/math.abs(dir[k])) end
+                    end
+                    if finite(reach) and reach>0 then r=reach end
+                end
+            end
+        end
+        local distance=len(sub(t,p))
+        return math.max(0,distance-r),t,r
+    end
+    local function check(devices,spec)
+        if E.state then return nil,"冲撞器已经运行；再次按装置键可取消。" end
+        if E.pendingRestore then return nil,"冲撞器仍在恢复飞行控制。" end
+        local player=A.player()
+        if not playerAllowed(player) then return nil,"当前无法启动冲撞器。" end
+        local ship=player.object
+        if field(ship,"autopilotTarget")~=nil or field(ship,"DriveMs",0)>0 then
+            return nil,"请先结束自动驾驶或其它推进装置。"
+        end
+        local target=locked(devices)
+        local npc=targetAllowed(target)
+        if not npc then return nil,"请先锁定一艘可攻击的敌舰。" end
+        local p=A.position(player)
+        local t=position(target)
+        if not p or not t then return nil,"目标位置不可用。" end
+        local hull=geometry(npc)
+        local distance,center=surface(target,npc,hull,p)
+        local probeRadius=field(field(player.collision,"probe"),"radius",3)
+        if not finite(probeRadius) or probeRadius<1 then probeRadius=3 end
+        local speed,top=actualSpeed(player)
+        local approach=speed
+        if distance and center then
+            local d=sub(center,p)
+            local length=len(d)
+            local ok,velocity=pcall(A.nativeNpcVelocity,npc)
+            velocity=ok and vec(velocity)
+            if length>1e-6 and velocity then
+                approach=math.max(approach,speed-dot(velocity,mul(d,1/length)))
+            end
+        end
+        -- Calibration leaves ordinary flight and inertia alone. Reserve room
+        -- for that natural motion instead of steering early or braking it.
+        local runup=probeRadius+15+approach*spec.charge
+        if not distance or distance<=runup then return nil,"起跑距离不足，请先与目标拉开距离。" end
+        if distance>spec.range then return nil,"锁定敌舰不在冲撞器射程内。" end
+        if speed>spec.maxSpeed then return nil,"当前航速过高，请减速后启动冲撞器。" end
+        return {player=player,target=target,npc=npc,hull=hull,position=p,targetPosition=center or t,
+            wanted=math.min(spec.maxSpeed,math.max(spec.speed,speed*1.15,top*spec.boostFactor))}
+    end
+    local function sameNumber(a,b) return finite(a) and finite(b) and a==b end
+    local function restore(s)
+        local first
+        -- game.off restores the autopilot delegate only if it still owns it.
+        if s.guideHandle then
+            local ok,err=pcall(game.off,s.guideHandle)
+            if ok then s.guideHandle=nil elseif not first then first=err end
+        end
+        local ownDrive=s.driveWritten~=nil and sameNumber(field(s.ship,"DriveMs"),s.driveWritten)
+        if ownDrive then
+            local ok,err=pcall(set,s.ship,"DriveMs",s.oldDrive)
+            if not ok and not first then first=err end
+        end
+        local model=field(s.ship,"Model")
+        if model==s.model and s.throttleWritten~=nil and sameNumber(field(model,"Throttle"),s.throttleWritten) then
+            local ok,err=pcall(call,s.ship,"SetThrottle",s.oldThrottle)
+            if not ok and not first then first=err end
+        end
+        -- Native autopilot synchronizes free velocity to its imposed drive speed.
+        -- Return the former free velocity only while it is still that native
+        -- drive vector, not after another controller has supplied a new one.
+        if ownDrive and s.freeFlight and model==s.model and s.oldFree then
+            local current=vec(field(model,"FreeVelocity"))
+            local forward=vec(field(field(s.ship,"transform"),"forward"))
+            local units=field(s.ship,"metersPerUnit",0.05)
+            if current and forward and finite(units) and units>0 then
+                local expected=mul(forward,s.driveWritten/(units*1000))
+                if len(sub(current,expected))<1e-4 then
+                    local ok,err=pcall(set,model,"FreeVelocity",s.oldFree)
+                    if not ok and not first then first=err end
+                end
+            end
+        end
+        if first then error(first) end
+    end
+    function E.stop(reason,cancelRules)
+        local s=E.state
+        if not s then return end
+        E.state=nil
+        if cancelRules~=false and s.rules then
+            local ok,err=pcall(call,s.rules,"Cancel")
+            if not ok then warn("冲撞器冷却切换失败："..tostring(err)) end
+        end
+        local cleared,clearError=pcall(R.clearPriority,s.target)
+        local ok,err=pcall(restore,s)
+        if not ok then
+            E.pendingRestore=s
+            warn("冲撞器还原失败："..tostring(err))
+        end
+        if not cleared then warn("冲撞器目标租约释放失败："..tostring(clearError)) end
+        if reason then notice(reason) end
+    end
+    local function ownedSound(devices,entry,spec)
+        local ok,err=pcall(function()
+            local fx=A.call("GoF2Remake.Flight.WeaponFx","Load",field(field(entry,"item"),"index"))
+            local clip=fx and field(fx,"Shot")
+            if not clip then
+                -- PlayerEngine.BoostSound: stock 71/73/195 are booster array
+                -- indices 0/2/4; Lua arrays arrive one-based (1/3/5).
+                local audio=A.call("GoF2Remake.Flight.CombatAudio","Load")
+                local clips=audio and field(audio,"boosters")
+                local slot=spec.soundSlot or 1
+                if type(clips)=="table" then clip=clips[slot]
+                elseif clips then
+                    local yes,value=pcall(game.get,clips,slot-1)
+                    if yes then clip=value end
+                end
+            end
+            if clip then
+                local sfx=field(devices,"sfx")
+                if sfx then
+                    clip=A.call("GoF2Remake.Modding.ModSounds","Get",clip) or clip
+                    local gain=field("GoF2Remake.Data.Settings","SfxVolume",1)
+                    if not finite(gain) then gain=1 end
+                    -- Native booster event gains are around 0.2, rather than
+                    -- the full-scale device shot used by guns and EMP bursts.
+                    call(sfx,"PlayOneShot",clip,math.max(0,math.min(1,gain))*0.2)
+                else call(devices,"Play",clip) end
+            end
+        end)
+        if not ok and A.log then A.log("冲撞器音效不可用："..tostring(err)) end
+    end
+    function E.canFire(original,devices,entry)
+        local spec=specOf(entry)
+        if not spec then return original(devices,entry) end
+        local ok,start,reason=pcall(check,devices,spec)
+        if not ok then warn(start); notice("冲撞器接口不可用。"); return false end
+        if not start then notice(reason); return false end
+        return true
+    end
+    function E.fire(original,devices,entry)
+        local spec=specOf(entry)
+        if not spec then return original(devices,entry) end
+        -- An owned device must never fall back to the unrelated Fusion Hook.
+        local leasedTarget
+        local ok,err=pcall(function()
+            local start,reason=check(devices,spec)
+            if not start then
+                pcall(call,field(entry,"rules"),"Cancel")
+                notice(reason); return
+            end
+            -- CanFire is only a probe. A real native activation acquires the
+            -- lease, while calibration and active ticks renew it thereafter.
+            if not R.priority(start.target,0.6) then
+                pcall(call,field(entry,"rules"),"Cancel")
+                notice("敌舰暂时不能进入碰撞制导。"); return
+            end
+            leasedTarget=start.target
+            local ship=start.player.object
+            local model=field(ship,"Model")
+            local s={owner=devices,entry=entry,rules=field(entry,"rules"),spec=spec,player=start.player,
+                ship=ship,model=model,target=start.target,targetId=A.id(start.target),npc=start.npc,hull=start.hull,
+                ownerId=A.id(devices),entryIndex=field(field(entry,"item"),"index"),
+                wanted=start.wanted,elapsed=0,phase="charging",lastAim=start.targetPosition,
+                oldDrive=field(ship,"DriveMs",0),oldThrottle=field(model,"Throttle",1),
+                oldFree=field(model,"FreeVelocity"),freeFlight=field(model,"FreeFlight",false)}
+            E.state=s
+            s.aim=clr(s.lastAim)
+            ownedSound(devices,entry,spec)
+            E.statistics.started=E.statistics.started+1
+            notice("冲撞器校准中……再次按装置键可取消。")
+        end)
+        if not ok then
+            warn(err)
+            if E.state then E.stop("冲撞器已安全停止：接口异常。")
+            else
+                if leasedTarget then pcall(R.clearPriority,leasedTarget) end
+                notice("冲撞器已安全停止：接口异常。")
+            end
+            pcall(call,field(entry,"rules"),"Cancel")
+        end
+    end
+    function E.ending(original,devices,entry)
+        if not specOf(entry) then return original(devices,entry) end
+        if E.state and E.state.ownerId==A.id(devices)
+            and E.state.entryIndex==field(field(entry,"item"),"index") then E.stop("冲撞器进入冷却。",false) end
+    end
+    function E.use(original,devices,slot,longRange)
+        local entries=field(devices,"Devices")
+        local ok,entry=pcall(game.get,entries,slot)
+        if ok and entry and specOf(entry) and E.state and E.state.ownerId==A.id(devices)
+            and E.state.entryIndex==field(field(entry,"item"),"index") then
+            E.statistics.cancelled=E.statistics.cancelled+1
+            E.stop("冲撞器已取消，进入冷却。")
+            return
+        end
+        return original(devices,slot,longRange)
+    end
+    local function tick(dt)
+        local s=E.state
+        if not s then return end
+        if not finite(dt) or dt<=0 then return end
+        if dt>0.25 then E.stop("冲撞器已停止：飞行帧间隔过长。"); return end
+        if not playerAllowed(s.player) then E.stop("冲撞器已停止：飞行控制不可用。"); return end
+        if field(s.rules,"Active",false)~=true then E.stop("冲撞器进入冷却。",false); return end
+        local lock=locked(s.owner)
+        if not lock or A.id(lock)~=s.targetId or not targetAllowed(s.target) then
+            E.stop("冲撞器已停止：锁定目标失效。"); return
+        end
+        if s.driveWritten~=nil and not sameNumber(field(s.ship,"DriveMs"),s.driveWritten) then
+            E.stop("冲撞器已停止：其它推进系统接管。"); return
+        end
+        if s.phase=="dashing" then
+            local calls=s.guideCalls or 0
+            if calls==(s.guideObserved or 0) then s.guideMissed=(s.guideMissed or 0)+1
+            else s.guideMissed=0; s.guideObserved=calls end
+            if s.guideMissed>=2 then
+                E.stop("冲撞器已停止：其它制导系统接管。"); return
+            end
+        end
+        local p=A.position(s.player)
+        local distance,t,contactRadius
+        if p then distance,t,contactRadius=surface(s.target,s.npc,s.hull,p) end
+        if not p or not t then E.stop("冲撞器已停止：目标位置不可用。"); return end
+        if distance>s.spec.range*1.5 then E.stop("冲撞器已停止：目标脱离射程。"); return end
+        local factor=field("GoF2Remake.Flight.TimeExtender","PlayerFactor",1)
+        if not finite(factor) or factor<=0 then factor=1 end
+        local playerDt=dt*factor
+        s.elapsed=s.elapsed+playerDt
+        local velocity=A.nativeNpcVelocity(s.npc)
+        local lead=math.min(0.35,len(sub(t,p))/math.max(1,s.wanted))
+        s.lastAim=add(t,mul(velocity,lead)); s.aim=clr(s.lastAim)
+        if s.elapsed>s.spec.duration then E.stop("冲撞器已停止：追击超时。"); return end
+        local accepted=R.priority(s.target,0.6)
+        if not accepted then E.stop("冲撞器已停止：碰撞制导不可用。"); return end
+        if s.phase=="dashing" and not R.priorityReady(s.target) then
+            E.stop("冲撞器已停止：目标碰撞资格发生变化。"); return
+        end
+        if s.phase=="charging" then
+            if s.elapsed<s.spec.charge then return end
+            if not R.priorityReady(s.target) then
+                if s.elapsed>1.25 then E.stop("冲撞器已停止：目标碰撞体尚未就绪。") end
+                return
+            end
+            -- Nothing was owned during calibration. Respect a controller that
+            -- took over meanwhile, and capture the pilot's latest native state.
+            if field(s.ship,"autopilotTarget")~=nil or field(s.ship,"DriveMs",0)>0 then
+                E.stop("冲撞器已停止：其它飞行系统接管。"); return
+            end
+            local speed,top=actualSpeed(s.player)
+            if speed>s.spec.maxSpeed then E.stop("冲撞器已停止：当前航速过高。"); return end
+            s.wanted=math.min(s.spec.maxSpeed,math.max(s.spec.speed,speed*1.15,top*s.spec.boostFactor))
+            s.model=field(s.ship,"Model")
+            s.oldDrive=field(s.ship,"DriveMs",0)
+            s.oldThrottle=field(s.model,"Throttle",1)
+            s.oldFree=field(s.model,"FreeVelocity")
+            s.freeFlight=field(s.model,"FreeFlight",false)
+            s.phase="dashing"
+            s.guideCalls=0; s.guideObserved=0; s.guideMissed=0
+            -- Only the dash owns steering. Calibration preserves native flight.
+            -- This callback returns cached data and a pure Lua observation count;
+            -- it never reads a possibly destroyed target from C# movement.
+            s.guideHandle=game.hook(s.ship,"autopilotTarget",function()
+                s.guideCalls=s.guideCalls+1
+                return s.aim
+            end)
+            call(s.ship,"SetThrottle",1)
+            s.throttleWritten=field(s.model,"Throttle",1)
+            call(s.model,"UpdateCruise",true,400)
+            notice("冲撞制导启动。")
+        end
+        -- A single target bounds limit, not a scene query. In primitive modes
+        -- keep a step shorter than the complete target/probe contact interval.
+        local targetRadius=contactRadius
+        local probe=field(s.player.collision,"probe")
+        local probeRadius=field(probe,"radius",3)
+        if not finite(targetRadius) or targetRadius<1 then targetRadius=1 end
+        if not finite(probeRadius) or probeRadius<1 then probeRadius=3 end
+        local maxStep=math.max(2,math.min(100,(targetRadius+probeRadius)*1.4))
+        local impairment=field(s.ship,"impairment",1)
+        if not finite(impairment) or impairment<=0 then
+            E.stop("冲撞器已停止：推进系统状态不稳定。"); return
+        end
+        local movementDt=playerDt*impairment
+        local speed=math.min(s.wanted,maxStep/movementDt)
+        set(s.ship,"DriveMs",speed)
+        s.driveWritten=field(s.ship,"DriveMs",speed)
+        call(s.model,"UpdateCruise",true,dt*1000)
+    end
+    function E.tick(dt)
+        if E.pendingRestore then
+            local s=E.pendingRestore
+            local ok=pcall(restore,s)
+            if ok then E.pendingRestore=nil end
+            return
+        end
+        local ok,err=pcall(tick,dt)
+        if not ok then warn(err); E.stop("冲撞器已安全停止：飞行接口异常。") end
+    end
+    function E.reset()
+        E.stop(nil)
+        if E.pendingRestore then
+            local ok=pcall(restore,E.pendingRestore)
+            if ok then E.pendingRestore=nil end
+        end
+    end
+    function E.database()
+        E.reset(); indices={}; lookedUp=false
+    end
+    function E.status()
+        return {phase=E.state and E.state.phase or "idle",last=E.last,started=E.statistics.started,
+            hits=E.statistics.hits,cancelled=E.statistics.cancelled,errors=E.statistics.errors}
+    end
+    E.unsubscribe=R.onHit(function(target,_,_,_,targetId)
+        local s=E.state
+        if s and (targetId or A.id(target))==s.targetId then
+            if s.phase=="dashing" then
+                E.statistics.hits=E.statistics.hits+1
+                E.stop("冲撞命中，进入冷却。")
+            else E.stop("校准时已发生接触，冲撞器进入冷却。") end
+        end
+    end)
+    return E
+end
+return M

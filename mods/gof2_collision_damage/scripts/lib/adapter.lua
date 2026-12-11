@@ -14,11 +14,16 @@ local function sub(a,b) return {x=a.x-b.x,y=a.y-b.y,z=a.z-b.z} end
 
 function M.new(game)
     local A={game=game, actors={}, templates={}, warned={}}
+    local level,playerObject,registrySource,registryCount,registryRows
+    local nextRegistry=0
+    local contextFrame,contextActive
+    local geometryFrame,geometryBuilds
     function A.field(object,name,fallback)
         if object==nil then return fallback end
-        local ok,value=pcall(function() return object[name] end)
-        if ok and value~=nil then return value end
-        ok,value=pcall(game.field,object,name)
+        -- Unity userdata may expose an integer indexer. A string lookup can
+        -- allocate an exception even inside pcall; use the explicit bridge.
+        if type(object)=="table" and rawget(object,name)~=nil then return rawget(object,name) end
+        local ok,value=pcall(game.field,object,name)
         if ok and value~=nil then return value end
         return fallback
     end
@@ -36,6 +41,11 @@ function M.new(game)
         A.warned[key]=true; A.log(text)
     end
     function A.id(object)
+        if object==nil then return nil end
+        local instance=A.field(object,"m_InstanceID")
+        if finite(instance) and instance~=0 then return instance end
+        local ok,value=pcall(function() return object:GetInstanceID() end)
+        if ok and value~=nil then return value end
         return A.call(object,"GetInstanceID") or tostring(object)
     end
     function A.list(value)
@@ -57,12 +67,16 @@ function M.new(game)
     function A.dt() return A.field("UnityEngine.Time","deltaTime",0) end
     function A.active(config)
         if config.enabled==false then return false end
+        local frame=A.frame()
+        if contextFrame==frame then return contextActive end
+        contextFrame=frame
         local ok,mode=pcall(game.multiplayer)
-        if not ok or mode~="none" then return false end
+        if not ok or mode~="none" then contextActive=false; return false end
         ok,mode=pcall(game.scene)
-        if not ok or mode~="Space" then return false end
-        local yes,level=pcall(game.space)
-        return yes and level~=nil
+        if not ok or mode~="Space" then contextActive=false; return false end
+        if level==nil then local yes,value=pcall(game.space); if yes then level=value end end
+        contextActive=level~=nil
+        return contextActive
     end
     function A.alive(actor)
         return actor~=nil and A.field(actor.object,"isActiveAndEnabled",false)
@@ -81,7 +95,6 @@ function M.new(game)
         local docking=A.field(actor.collision,"docking")
         if A.field(docking,"Busy",false) then return false end
         if A.field(actor.object,"externalControl",false) or A.field(actor.object,"inputLocked",false) then return false end
-        local level=game.space()
         if A.field(level,"Cutscene",false) or A.field(level,"Leaving",false)
             or A.field(level,"DriveArriving",false) or A.field(level,"WarpHolds",false) then return false end
         return true
@@ -103,7 +116,11 @@ function M.new(game)
         if object==nil then return nil end
         local id=A.id(object)
         local existing=A.actors[id]
-        if existing and existing.object==object then return existing end
+        if existing then
+            if kind~="npc" then return existing end
+            local current=A.field(object,"Target")
+            if current and A.id(current)==existing.targetId then return existing end
+        end
         local target,health,collision,spec,model
         if kind=="player" then
             health=A.component(object,"GoF2Remake.Flight.PlayerHealth")
@@ -116,15 +133,17 @@ function M.new(game)
             model=A.field(A.field(object,"modelGo"),"transform")
         end
         if target==nil then return nil end
-        local result={id=id,object=object,kind=kind,target=target,health=health,
+        local result={id=id,object=object,kind=kind,target=target,targetId=A.id(target),health=health,
             collision=collision,spec=spec,transform=A.field(object,"transform"),model=model}
         A.actors[id]=result
         return result
     end
     function A.player()
-        local ok,object=pcall(game.player)
-        if not ok then return nil end
-        return actor(object,"player")
+        if playerObject==nil then
+            if level~=nil then playerObject=A.field(level,"Player") end
+            if playerObject==nil then local ok,object=pcall(game.player); if ok then playerObject=object end end
+        end
+        return actor(playerObject,"player")
     end
     function A.npc(object) return actor(object,"npc") end
     function A.near(actor,player,config)
@@ -136,7 +155,39 @@ function M.new(game)
         local range=config.activeRangeMeters+math.min(20000,math.max(0,radius)*2)
         return dot(sub(p,q),sub(p,q))<=range*range
     end
-    function A.position(actor) return vec(A.field(actor.transform,"position")) end
+    function A.position(actor)
+        if not actor or not actor.transform then return nil end
+        local ok,x,y,z=pcall(function()
+            local p=actor.transform.position
+            return p.x,p.y,p.z
+        end)
+        if not ok or not finite(x) or not finite(y) or not finite(z) then return nil end
+        return {x=x,y=y,z=z}
+    end
+    -- Traffic already owns the NPC list. It changes Count immediately when
+    -- ships spawn; only copy its references when that happens or at 4 Hz.
+    function A.npcs(clock)
+        if registrySource==nil and level~=nil then registrySource=A.field(A.field(level,"Traffic"),"Ships") end
+        local count=A.field(registrySource,"Count")
+        if registryRows==nil or count~=registryCount or clock>=nextRegistry then
+            nextRegistry=clock+0.25; registryCount=count
+            local objects
+            if registrySource~=nil then
+                objects={}
+                local n=A.field(registrySource,"Count",0)
+                if type(registrySource)=="table" and rawget(registrySource,"Count")==nil then objects=registrySource
+                else
+                    for i=0,math.min(4096,n)-1 do local ok,v=pcall(game.get,registrySource,i); if ok and v then objects[#objects+1]=v end end
+                end
+            else local ok,found=pcall(game.find,"GoF2Remake.World.NpcShip"); objects=ok and found or {} end
+            registryRows={}
+            for _,object in ipairs(objects) do
+                local a=actor(object,"npc")
+                if a then registryRows[#registryRows+1]=a end
+            end
+        end
+        return registryRows
+    end
     function A.baseHull(actor)
         if actor.kind=="player" then
             local db=A.field("GoF2Remake.Data.Database","Shared")
@@ -156,33 +207,35 @@ function M.new(game)
             or A.field(A.field(a.object,"modelGo"),"transform")
         if model==nil then return nil end
         if a.boxModel==model and a.localBoxes~=nil then return a.localBoxes,model end
-        local scale=vec(A.field(model,"lossyScale"))
-        if not scale then return nil end
         local key
         if a.kind=="npc" then
+            local scale=vec(A.field(model,"lossyScale")) or {x=1,y=1,z=1}
             key=tostring(A.field(a.spec,"ship"))..":"..tostring(A.field(model,"name"))
+                ..":"..scale.x..":"..scale.y..":"..scale.z
             local shared=A.templates[key]
-            if shared then a.boxModel=model; a.localBoxes=shared; return shared,model end
+            if shared then a.boxModel=model; a.localBoxes=shared; a.radius=shared.radius; return shared,model end
         end
-        local identity=A.call("UnityEngine.Quaternion","get_identity")
-            or A.field("UnityEngine.Quaternion","identity")
-        local volumes=identity and A.call("GoF2Remake.Modding.ModCapitalShips","Measure",A.field(model,"gameObject"),identity)
         local boxes={}
-        for _,v in ipairs(A.list(volumes)) do
-            if not A.field(v,"sphere",true) then
-                local center,half=vec(A.field(v,"centre")),vec(A.field(v,"half"))
-                if center and half and half.x>0 and half.y>0 and half.z>0 then
-                    boxes[#boxes+1]={center=center,half=half}
-                end
-            end
-            if #boxes>=8 then break end
-        end
-        -- Same original slice boxes are a fallback if Measure is unavailable.
-        if #boxes==0 and a.kind=="player" and a.collision~=nil then
-            A.call(a.collision,"ProbeRadius"); A.call(a.collision,"EnsureHullBoxes")
+        -- Reuse the player's already-made native slice boxes. Do not force
+        -- EnsureHullBoxes/Measure to rescan tens of thousands of mesh vertices.
+        if a.kind=="player" and a.collision~=nil then
             for _,box in ipairs(A.list(A.field(a.collision,"hullBoxes"))) do
                 local center,size=vec(A.field(box,"center")),vec(A.field(box,"size"))
                 if center and size then boxes[#boxes+1]={center=center,half=mul(size,0.5)} end
+                if #boxes>=8 then break end
+            end
+        end
+        local frame=A.frame()
+        if geometryFrame~=frame then geometryFrame=frame; geometryBuilds=0 end
+        -- An NPC uses one model-bounds proxy. HullBounds reads mesh bounds,
+        -- never their vertex arrays; cap brand-new templates to one per frame.
+        if #boxes==0 then
+            if a.kind=="npc" and geometryBuilds>=1 then return nil end
+            local bounds=A.call("GoF2Remake.World.PlayerHull","HullBounds",model,model)
+            local center,half=vec(A.field(bounds,"center")),vec(A.field(bounds,"extents"))
+            if center and half and half.x>0 and half.y>0 and half.z>0 then
+                boxes[1]={center=center,half=half}
+                if a.kind=="npc" then geometryBuilds=geometryBuilds+1 end
             end
         end
         if #boxes==0 then
@@ -190,8 +243,26 @@ function M.new(game)
             return nil
         end
         a.boxModel=model; a.localBoxes=boxes
+        local radius=0
+        local scale=vec(A.field(model,"lossyScale")) or {x=1,y=1,z=1}
+        local factor=math.max(math.abs(scale.x),math.abs(scale.y),math.abs(scale.z))
+        for _,box in ipairs(boxes) do
+            radius=math.max(radius,(math.sqrt(dot(box.center,box.center))+math.sqrt(dot(box.half,box.half)))*factor)
+        end
+        boxes.radius=radius; a.radius=radius
         if key then A.templates[key]=boxes end
         return boxes,model
+    end
+    function A.probe(a)
+        local position=A.position(a)
+        if not position then return nil end
+        local radius=a.radius
+        if not radius then
+            radius=A.field(a.target,"radius",0)
+            if not finite(radius) then radius=0 end
+            radius=math.max(20,radius)
+        end
+        return {position=position,radius=radius}
     end
     function A.pose(a)
         local boxes,model=localBoxes(a)
@@ -237,6 +308,8 @@ function M.new(game)
     end
     function A.reset()
         A.actors={}; A.templates={}; A.warned={}
+        level=nil; playerObject=nil; registrySource=nil; registryRows=nil; registryCount=nil
+        contextFrame=nil; contextActive=nil; nextRegistry=0; geometryFrame=nil; geometryBuilds=0
     end
     function A.collect()
         for id,a in pairs(A.actors) do

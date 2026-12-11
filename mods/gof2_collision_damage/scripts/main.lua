@@ -1,7 +1,6 @@
--- GoF2 Re 敌我碰撞伤害 1.0.0. Lua 5.2 / MoonSharp; single player only.
-local adapter=require("lib.adapter").new(game)
+-- GoF2 Re 敌我碰撞伤害 1.0.1. Lua 5.2 / MoonSharp; single player only.
+local adapter=require("lib.native").attach(require("lib.adapter").new(game),game)
 local balance=require("lib.balance")
-local geometry=require("lib.geometry")
 local defaults=game.readJson("data/settings.json") or {}
 local saved=game.config
 local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
@@ -22,6 +21,8 @@ local function settings()
     c.teleportSpeedMps=number("teleportSpeedMps",3000,1500,10000)
     c.separationSkinMeters=number("separationSkinMeters",0.02,0.001,0.1)
     c.maxCorrectionMeters=number("maxCorrectionMeters",100,5,200)
+    c.maxCandidates=number("maxCandidates",8,1,8)
+    c.maxNativeTests=number("maxNativeTests",16,1,32)
     c.massOverrides={}
     if type(raw.massOverrides)=="table" then
         for key,value in pairs(raw.massOverrides) do
@@ -37,7 +38,7 @@ local function settings()
     end
     return c
 end
-local runtime=require("lib.runtime").new(adapter,settings(),geometry,balance)
+local runtime=require("lib.runtime").new(adapter,settings(),nil,balance)
 local handles={}
 local function safe(fn,...)
     local ok,err=pcall(fn,...)
@@ -56,33 +57,51 @@ local function install(class,method,fn)
     handles[#handles+1]=handle
     return true
 end
+-- Errors restore the original call exactly once, including native out values.
+local function protect(fn,original,...)
+    local called=false
+    local function once(...) called=true; return original(...) end
+    local result=table.pack(pcall(fn,once,...))
+    if not result[1] then
+        runtime.statistics.errors=runtime.statistics.errors+1
+        runtime.ready=false; runtime.reset(false)
+        adapter.warn("native-runtime",result[2])
+        if not called then return original(...) end
+        error(result[2])
+    end
+    return table.unpack(result,2,result.n)
+end
 local ready=true
-ready=install("GoF2Remake.Flight.ShipController","Update",function(original,self)
-    safe(runtime.captureBegin,"player",self)
-    original(self)
-    safe(runtime.captureEnd,"player",self)
-end) and ready
-ready=install("GoF2Remake.World.NpcShip","Update",function(original,self)
-    safe(runtime.captureBegin,"npc",self)
-    original(self)
-    safe(runtime.captureEnd,"npc",self)
-end) and ready
 ready=install("GoF2Remake.Flight.PlayerCollision","Update",function(original,self)
-    runtime.nativeUpdate(original,self)
+    return protect(runtime.nativeUpdate,original,self)
+end) and ready
+ready=install("GoF2Remake.Flight.PlayerCollision","PushOutOfHulls",function(original,self,shape,landmarks)
+    return protect(runtime.pushHulls,original,self,shape,landmarks)
+end) and ready
+ready=install("GoF2Remake.Flight.PlayerCollision","SweepHulls",function(original,self)
+    return protect(runtime.sweepHulls,original,self)
+end) and ready
+ready=install("GoF2Remake.Flight.PlayerCollision","CheckObstacles",function(original,self,landmarks)
+    return protect(function(once,object,l) return runtime.scoped(once,object,"volumes",l) end,original,self,landmarks)
 end) and ready
 ready=install("GoF2Remake.Flight.PlayerCollision","Solid",function(original,self,body)
-    local target=adapter.field(body,"target")
-    if target and runtime.handlesNative(target) then return false end
-    return original(self,body)
+    return protect(function(once,object,b)
+        local solid=once(object,b); runtime.noteSolid(b,solid); return solid
+    end,original,self,body)
 end) and ready
-ready=install("GoF2Remake.Flight.Obstacle","Touches",function(original,self,position)
-    if runtime.nativeContext~=nil and runtime.handlesNative(adapter.obstacleTarget(self)) then return false,-1 end
-    return original(self,position)
+ready=install("GoF2Remake.Flight.Obstacle","PushOut",function(original,self,position)
+    return protect(function(once,object,p)
+        local result=once(object,p); runtime.noteVolume(object); return result
+    end,original,self,position)
 end) and ready
-ready=install("GoF2Remake.World.NpcShip","SeparateSmepNpcFromPlayer",function(original,self)
-    if runtime.suppressSmep(self) then return end
-    return original(self)
+ready=install("GoF2Remake.Flight.PlayerCollision","Ram",function(original,self,normal)
+    return protect(runtime.ram,original,self,normal)
 end) and ready
+-- Existing SMEP's native reciprocal collision is preserved. The hook only
+-- observes its real correction and adds damage after a native recheck.
+install("GoF2Remake.World.NpcShip","SeparateSmepNpcFromPlayer",function(original,self)
+    return protect(runtime.smep,original,self)
+end)
 runtime.ready=ready
 if not ready then
     for _,handle in ipairs(handles) do pcall(game.off,handle) end
@@ -113,8 +132,8 @@ game.addCommand("gof2collision",function(args)
         game.saveConfig(); runtime.config=settings(); runtime.reset(false)
     end
     local s=runtime.statistics
-    return string.format("敌我碰撞伤害 1.0.0：%s；接口%s；单次上限 %.0f%%；结算 %d 次；调试%s；异常 %d 次。",
+    return string.format("敌我碰撞伤害 1.0.1：%s；接口%s；单次上限 %.0f%%；结算 %d 次；调试%s；异常 %d 次。",
         runtime.config.enabled and "开启" or "关闭",runtime.ready and "就绪" or "未接管",
         runtime.config.maxDamageFraction*100,s.hits,runtime.config.debug and "开启" or "关闭",s.errors)
 end)
-adapter.log("1.0.0 已加载；默认玩家与敌舰；单人限定；/gof2collision status 查看状态。")
+adapter.log("1.0.1 已加载；原生接触驱动；没有全NPC更新钩子或Lua碰撞遍历。")

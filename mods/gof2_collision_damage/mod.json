@@ -1,10 +1,10 @@
 {
   "id": "gof2_collision_damage",
   "name": "GoF2 Re 敌我碰撞伤害",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "狐狸",
   "description": {
-    "zh": "为单人游戏中玩家与敌对 NPC 舰船的接触增加双向碰撞伤害。根据接触法线上的相对速度和船体尺寸分配伤害，保护队友与中立舰船，限制单次损伤并过滤折跃位移。普通加速器与模组舰船按运行中的速度、船体和伤害接口适配。",
+    "zh": "为玩家与敌舰增加双向碰撞伤害。1.0.1复用原生碰撞查询、推离和SMEP接触，不再对全体NPC逐帧采样或运行Lua多盒SAT；普通敌战机只补有界原生物理查询。保留队友保护、护盾装甲、相对速度、伤害上限与折跃过滤。",
     "en": "Adds reciprocal collision damage between the player and hostile NPC ships in single-player. Damage follows relative closing speed and bounded hull size, with friendly protection, a per-impact cap and teleport filtering. Uses runtime ship geometry and damage handling for stock and mod ships."
   }
 }

@@ -15,5 +15,7 @@
   "separationSkinMeters": 0.02,
   "maxCorrectionMeters": 100,
   "massOverrides": {},
-  "debug": false
+  "debug": false,
+  "maxCandidates": 8,
+  "maxNativeTests": 16
 }

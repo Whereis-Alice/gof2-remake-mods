@@ -4,6 +4,7 @@
 
 | 模组 | 版本 | 功能 | 下载与说明 |
 | --- | --- | --- | --- |
+| GoF2 Re 敌我碰撞伤害 | 1.0.0 | 玩家与敌舰按相对速度和舰体体型受到双向碰撞伤害；保护队友、限制基础伤害并过滤折跃。首版仅单人。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/raw/refs/heads/main/mods/gof2_collision_damage/GoF2%20Re%20%E6%95%8C%E6%88%91%E7%A2%B0%E6%92%9E%E4%BC%A4%E5%AE%B3%201.0.0.zip) · [使用说明](mods/gof2_collision_damage/README.md) · [Release](https://github.com/Whereis-Alice/gof2-remake-mods/releases/tag/v1.13.0) |
 | GoF2 Re 星际点唱机 | 1.3.0 | 在卡莫酒吧和飞行中点歌。可搜索 35 首内置原声与自定义曲库，并通过 Windows 导入助手添加歌曲或文件夹。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.12.0/GoF2.Re.1.3.0.zip) · [使用说明](mods/gof2_kaamo_music/README.md) |
 | GoF2 Re 卡莫扩展改装 | 1.3.1 | 在卡莫酒吧找三名技师加装主武器、副武器和炮塔槽。原版的四项卡莫改装最多叠至 15 级。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.1/GoF2.Re.1.3.1.zip) · [使用说明](mods/gof2_kaamo_workshop/README.md) |
 | GoF2 Re 相位货运设备 | 2.2.1 | 飞行中或停靠时可寄存货物，停靠后可取回。点物品就能在转运界面查看原版属性和说明。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.8.1/GoF2.Re.2.2.1.zip) · [使用说明](mods/gof2_phase_cargo/README.md) |
@@ -30,3 +31,5 @@
 - **GoF2 Re 船员招募与救援**。到指定空间站的酒吧点击「招募」。弹射的飞行员在下一次停靠后可从「机组」页整备。
 
 卡莫扩展改装、相位货运设备、远程运输服务、船员招募与救援和星际点唱机作者为狐狸。无限机组原作者为 script，现署名 script & 狐狸。封面中的游戏画面和物品图标来自《浴火银河 2》及重制版。
+
+新模组安装包使用完整的中文文件名，例如 `GoF2 Re 敌我碰撞伤害 1.0.0.zip`。上表提供保留完整文件名的安装 ZIP；Release 同时保留相同内容的附件。

@@ -1,0 +1,248 @@
+-- GoF2 Remake 2026.12.02 bridge. No persistent save edits or data overrides.
+local M = {}
+local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
+local function vec(v)
+    if v==nil then return nil end
+    local ok,x,y,z=pcall(function() return v.x,v.y,v.z end)
+    if not ok or not finite(x) or not finite(y) or not finite(z) then return nil end
+    return {x=x,y=y,z=z}
+end
+local function add(a,b) return {x=a.x+b.x,y=a.y+b.y,z=a.z+b.z} end
+local function mul(a,n) return {x=a.x*n,y=a.y*n,z=a.z*n} end
+local function dot(a,b) return a.x*b.x+a.y*b.y+a.z*b.z end
+local function sub(a,b) return {x=a.x-b.x,y=a.y-b.y,z=a.z-b.z} end
+
+function M.new(game)
+    local A={game=game, actors={}, templates={}, warned={}}
+    function A.field(object,name,fallback)
+        if object==nil then return fallback end
+        local ok,value=pcall(function() return object[name] end)
+        if ok and value~=nil then return value end
+        ok,value=pcall(game.field,object,name)
+        if ok and value~=nil then return value end
+        return fallback
+    end
+    function A.call(object,name,...)
+        local ok,value,second,third=pcall(game.call,object,name,...)
+        if not ok then return nil end
+        return value,second,third
+    end
+    function A.log(text)
+        pcall(game.log,"GoF2 Re 敌我碰撞伤害",tostring(text))
+    end
+    function A.notice(text) pcall(game.message,text) end
+    function A.warn(key,text)
+        if A.warned[key] then return end
+        A.warned[key]=true; A.log(text)
+    end
+    function A.id(object)
+        return A.call(object,"GetInstanceID") or tostring(object)
+    end
+    function A.list(value)
+        if type(value)=="table" then return value end
+        local out={}
+        local count=A.field(value,"Count",0)
+        if not finite(count) then return out end
+        for i=0,math.min(count,256)-1 do
+            local ok,v=pcall(game.get,value,i)
+            if ok and v~=nil then out[#out+1]=v end
+        end
+        return out
+    end
+    function A.component(object,name)
+        local ok,result=pcall(game.component,object,name)
+        return ok and result or nil
+    end
+    function A.frame() return A.field("UnityEngine.Time","frameCount",0) end
+    function A.dt() return A.field("UnityEngine.Time","deltaTime",0) end
+    function A.active(config)
+        if config.enabled==false then return false end
+        local ok,mode=pcall(game.multiplayer)
+        if not ok or mode~="none" then return false end
+        ok,mode=pcall(game.scene)
+        if not ok or mode~="Space" then return false end
+        local yes,level=pcall(game.space)
+        return yes and level~=nil
+    end
+    function A.alive(actor)
+        return actor~=nil and A.field(actor.object,"isActiveAndEnabled",false)
+            and A.field(actor.target,"Alive",false)
+            and not A.field(actor.target,"phased",false)
+    end
+    function A.playerAllowed(actor)
+        if not A.alive(actor) or actor.collision==nil or actor.health==nil then return false end
+        if A.field(actor.collision,"off",true) or A.field(actor.health,"Dead",true) then return false end
+        local cloak=A.field(actor.collision,"cloak")
+        if A.field(cloak,"Phasing",false) then return false end
+        local mining=A.field(actor.collision,"mining")
+        local state=A.field(mining,"State")
+        if state~=nil and tostring(state)~="Idle" and state~=0 then return false end
+        -- All docking animations are left to the original game, including Approach.
+        local docking=A.field(actor.collision,"docking")
+        if A.field(docking,"Busy",false) then return false end
+        if A.field(actor.object,"externalControl",false) or A.field(actor.object,"inputLocked",false) then return false end
+        local level=game.space()
+        if A.field(level,"Cutscene",false) or A.field(level,"Leaving",false)
+            or A.field(level,"DriveArriving",false) or A.field(level,"WarpHolds",false) then return false end
+        return true
+    end
+    function A.npcAllowed(actor)
+        if not A.alive(actor) then return false end
+        local npc=actor.object
+        if not A.field(actor.target,"hostileToPlayer",false) or not A.field(actor.target,"isShip",false) then return false end
+        if A.field(actor.target,"playerProof",false) then return false end
+        if A.field(npc,"IsWingman",false) or A.field(npc,"PlayerOwned",false)
+            or A.field(npc,"IsTurret",false) or A.field(npc,"Inactive",false)
+            or A.field(npc,"Hidden",false) or A.field(npc,"Gone",false) then return false end
+        -- A fixed capital hull is a ship; a station/outpost remains an environment object.
+        if A.field(npc,"IsFixed",false) and not A.field(actor.spec,"modCapital",false)
+            and not A.field(actor.spec,"capitalEnhanced",false) then return false end
+        return true
+    end
+    local function actor(object,kind)
+        if object==nil then return nil end
+        local id=A.id(object)
+        local existing=A.actors[id]
+        if existing and existing.object==object then return existing end
+        local target,health,collision,spec,model
+        if kind=="player" then
+            health=A.component(object,"GoF2Remake.Flight.PlayerHealth")
+            collision=A.component(object,"GoF2Remake.Flight.PlayerCollision")
+            target=A.field(health,"Target")
+            model=A.field(object,"visualModel")
+        else
+            target=A.field(object,"Target")
+            spec=A.field(object,"Spec")
+            model=A.field(A.field(object,"modelGo"),"transform")
+        end
+        if target==nil then return nil end
+        local result={id=id,object=object,kind=kind,target=target,health=health,
+            collision=collision,spec=spec,transform=A.field(object,"transform"),model=model}
+        A.actors[id]=result
+        return result
+    end
+    function A.player()
+        local ok,object=pcall(game.player)
+        if not ok then return nil end
+        return actor(object,"player")
+    end
+    function A.npc(object) return actor(object,"npc") end
+    function A.near(actor,player,config)
+        local p=vec(A.field(player and player.transform,"position"))
+        local q=vec(A.field(actor and actor.transform,"position"))
+        if not p or not q then return false end
+        local radius=A.field(actor.target,"radius",0)
+        if not finite(radius) then radius=0 end
+        local range=config.activeRangeMeters+math.min(20000,math.max(0,radius)*2)
+        return dot(sub(p,q),sub(p,q))<=range*range
+    end
+    function A.position(actor) return vec(A.field(actor.transform,"position")) end
+    function A.baseHull(actor)
+        if actor.kind=="player" then
+            local db=A.field("GoF2Remake.Data.Database","Shared")
+            local index=A.field("GoF2Remake.Data.Session","ShipIndex")
+            local ship=index~=nil and A.call(db,"Ship",index) or nil
+            local value=ship and A.call("GoF2Remake.Modding.ModShipKits","Armor",ship,0) or nil
+            if finite(value) and value>0 then return value end
+        end
+        -- NPC spawn hull is the instance's configured hull, not its shield or remaining HP.
+        local hp=A.field(actor.target,"hitpoints")
+        local value=A.field(hp,"maxHull",A.field(actor.target,"maxHp",0))
+        if not finite(value) or value<=0 then return 0 end
+        return math.min(value,2147483647)
+    end
+    local function localBoxes(a)
+        local model=a.kind=="player" and A.field(a.object,"visualModel")
+            or A.field(A.field(a.object,"modelGo"),"transform")
+        if model==nil then return nil end
+        if a.boxModel==model and a.localBoxes~=nil then return a.localBoxes,model end
+        local scale=vec(A.field(model,"lossyScale"))
+        if not scale then return nil end
+        local key
+        if a.kind=="npc" then
+            key=tostring(A.field(a.spec,"ship"))..":"..tostring(A.field(model,"name"))
+            local shared=A.templates[key]
+            if shared then a.boxModel=model; a.localBoxes=shared; return shared,model end
+        end
+        local identity=A.call("UnityEngine.Quaternion","get_identity")
+            or A.field("UnityEngine.Quaternion","identity")
+        local volumes=identity and A.call("GoF2Remake.Modding.ModCapitalShips","Measure",A.field(model,"gameObject"),identity)
+        local boxes={}
+        for _,v in ipairs(A.list(volumes)) do
+            if not A.field(v,"sphere",true) then
+                local center,half=vec(A.field(v,"centre")),vec(A.field(v,"half"))
+                if center and half and half.x>0 and half.y>0 and half.z>0 then
+                    boxes[#boxes+1]={center=center,half=half}
+                end
+            end
+            if #boxes>=8 then break end
+        end
+        -- Same original slice boxes are a fallback if Measure is unavailable.
+        if #boxes==0 and a.kind=="player" and a.collision~=nil then
+            A.call(a.collision,"ProbeRadius"); A.call(a.collision,"EnsureHullBoxes")
+            for _,box in ipairs(A.list(A.field(a.collision,"hullBoxes"))) do
+                local center,size=vec(A.field(box,"center")),vec(A.field(box,"size"))
+                if center and size then boxes[#boxes+1]={center=center,half=mul(size,0.5)} end
+            end
+        end
+        if #boxes==0 then
+            A.warn("shape:"..tostring(a.id),"无法取得舰体分段碰撞盒；此舰保留原生行为，不用武器命中球代替舰体。")
+            return nil
+        end
+        a.boxModel=model; a.localBoxes=boxes
+        if key then A.templates[key]=boxes end
+        return boxes,model
+    end
+    function A.pose(a)
+        local boxes,model=localBoxes(a)
+        if not boxes then return nil end
+        local pos=A.position(a)
+        local origin=vec(A.field(model,"position"))
+        local scale=vec(A.field(model,"lossyScale"))
+        local axes={vec(A.field(model,"right")),vec(A.field(model,"up")),vec(A.field(model,"forward"))}
+        if not pos or not origin or not scale or not axes[1] or not axes[2] or not axes[3] then return nil end
+        local world,scaled={},{}
+        for _,box in ipairs(boxes) do
+            local c={x=box.center.x*scale.x,y=box.center.y*scale.y,z=box.center.z*scale.z}
+            local h={x=math.abs(box.half.x*scale.x),y=math.abs(box.half.y*scale.y),z=math.abs(box.half.z*scale.z)}
+            if h.x<=0 or h.y<=0 or h.z<=0 then return nil end
+            local center=add(origin,add(mul(axes[1],c.x),add(mul(axes[2],c.y),mul(axes[3],c.z))))
+            world[#world+1]={center=center,half=h,axes=axes}
+            scaled[#scaled+1]={center=c,half=h}
+        end
+        return {position=pos,shapes=world,localBoxes=scaled,baseHull=A.baseHull(a)}
+    end
+    function A.place(a,p)
+        local vector=game.type("UnityEngine.Vector3").__new(p.x,p.y,p.z)
+        game.setField(a.transform,"position",vector)
+    end
+    function A.sync() A.call("UnityEngine.Physics","SyncTransforms") end
+    function A.damage(a,amount,byNpc,normal)
+        if amount<1 or not A.alive(a) then return true end
+        local name=byNpc and "lastNpcWeapon" or "lastPlayerWeapon"
+        local previous=A.field(a.target,name,-1)
+        local vector=game.type("UnityEngine.Vector3").__new(normal.x,normal.y,normal.z)
+        -- Keep a previous weapon's damageTaken multiplier out of a physical collision.
+        game.setField(a.target,name,-1)
+        local ok,err=pcall(game.call,a.target,"Damage",amount,byNpc,vector)
+        pcall(game.setField,a.target,name,previous)
+        if not ok then A.warn("damage",err); error(err) end
+        return ok
+    end
+    function A.pushFeedback(a)
+        if a.kind=="player" then A.call(a.collision,"Hit") end
+    end
+    function A.obstacleTarget(obstacle)
+        return A.component(obstacle,"GoF2Remake.Flight.Target")
+    end
+    function A.reset()
+        A.actors={}; A.templates={}; A.warned={}
+    end
+    function A.collect()
+        for id,a in pairs(A.actors) do
+            if a.kind=="npc" and (not A.alive(a) or A.field(a.object,"Gone",false)) then A.actors[id]=nil end
+        end
+    end
+    return A
+end
+return M

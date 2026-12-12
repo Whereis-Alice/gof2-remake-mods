@@ -20,13 +20,13 @@ def main() -> None:
     manifest = json.loads((root / "mod.json").read_text(encoding="utf-8-sig"))
     assert manifest["id"] == "gof2_collision_damage"
     assert manifest["name"] == "GoF2 Re 冲撞作战系统"
-    assert manifest["version"] == "1.1.3"
+    assert manifest["version"] == "1.1.4"
     preview = (root / manifest["preview"]).read_bytes()
     assert preview[:8] == b"\x89PNG\r\n\x1a\n"
     assert struct.unpack(">II", preview[16:24]) == (640, 360)
     items = json.loads((root / "items.json").read_text(encoding="utf-8-sig"))
     assert [item["id"] for item in items] == [f"inertial_ram_{n}" for n in (1, 2, 3)]
-    for item, duration, cooldown, radius in zip(items, (4000, 4500, 5000), (35000, 28000, 22000), (16000, 24000, 32000)):
+    for item, duration, cooldown, radius in zip(items, (15000, 20000, 25000), (20000, 15000, 10000), (16000, 24000, 32000)):
         assert item["base"] == 91 and item["stats"]["cabinSize"] == 0
         assert item["stats"]["device"] == 16
         assert item["stats"]["deviceDurationMs"] == duration

@@ -25,7 +25,8 @@ return function(Equipment)
         f.rules={Active=true,available=true,cancelled=0}
         function f.rules:Cancel() self.cancelled=self.cancelled+1;self.Active=false;self.cooldown=true; return true end
         f.entry={item={index=500+tier},rules=f.rules}
-        f.devices={id=30,weapons={LockTarget=f.target},Devices={f.entry}}
+        local mounted={f.entry}
+        f.devices={id=30,weapons={LockTarget=f.target},Devices=mounted,devices=mounted}
         local A={}
         function A.field(o,k,default)
             f.fields=f.fields+1
@@ -36,6 +37,7 @@ return function(Equipment)
                 if k=="timeScale" then return f.timeScale end
                 return default
             end
+            if type(o)=="table" and k=="Count" then return #o end
             local value=type(o)=="table" and o[k] or nil
             return value==nil and default or value
         end
@@ -76,6 +78,12 @@ return function(Equipment)
             f.calls[m]=(f.calls[m] or 0)+1
             if f.callError==m then error("call failure") end
             if o==f.devices and m=="Use" then return f.e.use(f.original,o,...) end
+            if type(o)=="table" and m=="RemoveAt" then table.remove(o,select(1,...)+1); return end
+            if type(o)=="table" and m=="Insert" then
+                local index,value=...
+                table.insert(o,index+1,value)
+                return
+            end
             if o=="GoF2Remake.Flight.WeaponFx" and m=="Load" then return not f.fxMissing and {Shot={clip=true}} or nil end
             if o=="GoF2Remake.Flight.CombatAudio" and m=="Load" then return f.combatAudio end
             local method=type(o)=="table" and o[m]
@@ -113,6 +121,21 @@ return function(Equipment)
         return f
     end
     local f=fixture()
+    local otherA={item={index=700},rules={}}
+    local otherB={item={index=701},rules={}}
+    local tierTwo={item={index=502},rules={}}
+    local tierThree={item={index=503},rules={}}
+    f.devices.devices={otherA,f.entry,otherB,tierThree,tierTwo}
+    f.devices.Devices=f.devices.devices
+    f.e.promote(f.devices)
+    check(f.devices.Devices[1]==f.entry and f.devices.Devices[2]==tierTwo and f.devices.Devices[3]==tierThree,
+        "ram device tiers move to the first three native menu, HUD and key slots")
+    check(f.devices.Devices[4]==otherA and f.devices.Devices[5]==otherB,
+        "promoting ram entries preserves the relative order of other devices")
+    f.e.promote(f.devices)
+    check(f.devices.Devices[1]==f.entry and f.devices.Devices[2]==tierTwo and f.devices.Devices[3]==tierThree,
+        "repeated ship attachment promotion is idempotent")
+    f=fixture()
     local valid=true
     for i=1,100 do valid=f.e.canFire(f.original,f.devices,f.entry) and valid end
     check(valid,"repeated native/UI CanFire probes can report a valid device")

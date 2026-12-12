@@ -2,9 +2,9 @@
 -- This module never calls Target.Damage, moves NPCs, or scans the fleet.
 local M={}
 M.specs={
-    {key="gof2_collision_damage:inertial_ram_1",speed=280,maxSpeed=900,range=800,duration=4,charge=0.5,boostFactor=2.8,soundSlot=1},
-    {key="gof2_collision_damage:inertial_ram_2",speed=360,maxSpeed=1050,range=1200,duration=4.5,charge=0.5,boostFactor=3.6,soundSlot=3},
-    {key="gof2_collision_damage:inertial_ram_3",speed=450,maxSpeed=1200,range=1600,duration=5,charge=0.5,boostFactor=4.5,soundSlot=5},
+    {key="gof2_collision_damage:inertial_ram_1",speed=280,maxSpeed=900,range=800,duration=15,charge=0.5,boostFactor=2.8,soundSlot=1},
+    {key="gof2_collision_damage:inertial_ram_2",speed=360,maxSpeed=1050,range=1200,duration=20,charge=0.5,boostFactor=3.6,soundSlot=3},
+    {key="gof2_collision_damage:inertial_ram_3",speed=450,maxSpeed=1200,range=1600,duration=25,charge=0.5,boostFactor=4.5,soundSlot=5},
 }
 local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
 local function vec(v)
@@ -40,6 +40,25 @@ function M.new(game,A,R,specs)
         for _,s in ipairs(specs) do
             local ok,index=pcall(game.item,s.key)
             if ok and finite(index) and index>=0 then indices[index]=s end
+        end
+    end
+    function E.promote(devices)
+        resolve()
+        local list=field(devices,"devices")
+        if not list then return end
+        for tier=#specs,1,-1 do
+            local wanted=game.item(specs[tier].key)
+            local count=field(list,"Count",0)
+            for i=0,count-1 do
+                local entry=game.get(list,i)
+                if field(field(entry,"item"),"index")==wanted then
+                    if i>0 then
+                        call(list,"RemoveAt",i)
+                        call(list,"Insert",0,entry)
+                    end
+                    break
+                end
+            end
         end
     end
     local function specOf(entry)

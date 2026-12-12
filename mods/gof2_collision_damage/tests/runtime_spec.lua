@@ -202,6 +202,7 @@ return function(Runtime,geometry,balance,mainSource)
   package.preload["lib.ram_equipment"]=function() return {new=function(_,a,r)
    check(a==f.adapter and r==f.mainRuntime,"main shares its native adapter/runtime with equipment")
    local e={ready=true}
+   function e.promote(devices) f.promotedDevices=devices end
    function e.tick() f.equipmentTicks=(f.equipmentTicks or 0)+1 end
    function e.reset() end;function e.database() end;function e.status() return {phase="idle",errors=0} end
    for _,name in ipairs({"canFire","fire","ending","use"}) do e[name]=function(original,...) return original(...) end end
@@ -211,9 +212,14 @@ return function(Runtime,geometry,balance,mainSource)
   local loaded,err=pcall(assert(load(mainSource,"@scripts/main.lua")))
   for _,name in ipairs(names) do package.loaded[name],package.preload[name]=saved[name][1],saved[name][2] end
   check(loaded,"actual main initializes: "..tostring(err))
-  local count=0;for _ in pairs(hooks) do count=count+1 end;check(count==8,"four collision and four rare equipment patches installed")
-  for _,name in ipairs({"CanFire","Fire","End","Use"}) do check(hooks["GoF2Remake.Flight.PlayerDevices."..name]~=nil,"rare equipment method is present: "..name) end
+  local count=0;for _ in pairs(hooks) do count=count+1 end;check(count==9,"four collision and five equipment patches installed")
+  for _,name in ipairs({"Attach","CanFire","Fire","End","Use"}) do check(hooks["GoF2Remake.Flight.PlayerDevices."..name]~=nil,"native equipment method is present: "..name) end
   check(signatures["GoF2Remake.Flight.PlayerDevices.Use"]=="int, bool","equipment Use overload is explicit")
+  check(signatures["GoF2Remake.Flight.PlayerDevices.Attach"]=="GameObject, Database, Target, WeaponSystem",
+   "device ordering targets the native Attach signature")
+  local attached={}
+  local result=hooks["GoF2Remake.Flight.PlayerDevices.Attach"](function() return attached end)
+  check(result==attached and f.promotedDevices==attached,"native attach promotes entries after construction")
   for _,name in ipairs({"GoF2Remake.World.NpcShip.Update","GoF2Remake.Flight.ShipController.Update","GoF2Remake.Flight.PlayerCollision.Solid",
    "GoF2Remake.Flight.PlayerCollision.PushOutOfHulls","GoF2Remake.Flight.PlayerCollision.SweepHulls","GoF2Remake.World.NpcShip.SeparateSmepNpcFromPlayer",
    "GoF2Remake.Flight.Obstacle.Touches"}) do check(hooks[name]==nil,"hot patch removed: "..name) end

@@ -1,4 +1,4 @@
--- GoF2 Re 冲撞作战系统 1.1.3. Lua 5.2 / MoonSharp, single player.
+-- GoF2 Re 冲撞作战系统 1.1.4. Lua 5.2 / MoonSharp, single player.
 local adapter=require("lib.native").attach(require("lib.adapter").new(game),game)
 local balance=require("lib.balance")
 local defaults=game.readJson("data/settings.json") or {}
@@ -94,6 +94,14 @@ if not ready then
     adapter.log("本机接口不兼容，模组未接管任何原生碰撞处理。")
 end
 local equipmentReady=true
+equipmentReady=install("GoF2Remake.Flight.PlayerDevices","Attach",function(original,player,db,target,weapons)
+    local devices=original(player,db,target,weapons)
+    if devices then
+        local ok,err=pcall(equipment.promote,devices)
+        if not ok then adapter.warn("device-order",err) end
+    end
+    return devices
+end,"GameObject, Database, Target, WeaponSystem") and equipmentReady
 equipmentReady=install("GoF2Remake.Flight.PlayerDevices","CanFire",function(original,self,entry)
     return protect(equipment.canFire,original,self,entry)
 end) and equipmentReady
@@ -140,8 +148,8 @@ game.addCommand("gof2collision",function(args)
     local n=adapter.nativeStatistics or {}
     local e=equipment.status()
     local equipmentPhase=e.phase=="pending" and "等待飞行恢复" or e.phase
-    return string.format("冲撞作战系统 1.1.3：%s；接口%s；模式%s；候选 %d；结算 %d；本帧细检 %d/16、体积查询 %d；冲撞器%s；异常 %d。",
+    return string.format("冲撞作战系统 1.1.4：%s；接口%s；模式%s；候选 %d；结算 %d；本帧细检 %d/16、体积查询 %d；冲撞器%s；异常 %d。",
         runtime.config.enabled and "开启" or "关闭",runtime.ready and "就绪" or "未接管",
         tostring(n.mode or "未知"),n.candidates or 0,s.hits,s.nativeTests,s.volumeQueries or 0,equipmentPhase,s.errors+(e.errors or 0))
 end)
-adapter.log("1.1.3 已加载；原生碰撞、三档惯性制导冲撞器；锁定敌舰后使用原生设备菜单或对应装置键，默认前3槽4/5/6，再按取消。")
+adapter.log("1.1.4 已加载；冲撞器移至主动设备列表前端，保留原生图标、冷却和快捷键；锁定敌舰后使用菜单或4键启动，再按取消。")

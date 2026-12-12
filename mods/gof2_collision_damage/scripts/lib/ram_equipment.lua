@@ -411,8 +411,8 @@ function M.new(game,A,R,specs)
             end
         end
         local p=A.position(s.player)
-        local distance,t,contactRadius
-        if p then distance,t,contactRadius=surface(s.target,s.npc,s.hull,p) end
+        local distance,t
+        if p then distance,t=surface(s.target,s.npc,s.hull,p) end
         if not p or not t then E.stop("冲撞器已停止：目标位置不可用。"); return end
         if distance>s.spec.range*1.5/metersPerWorldUnit(s.player) then E.stop("冲撞器已停止：目标脱离射程。"); return end
         local factor=field("GoF2Remake.Flight.TimeExtender","PlayerFactor",1)
@@ -462,20 +462,14 @@ function M.new(game,A,R,specs)
             call(s.model,"UpdateCruise",true,400)
             notice("冲撞制导启动。")
         end
-        -- A single target bounds limit, not a scene query. In primitive modes
-        -- keep a step shorter than the complete target/probe contact interval.
-        local targetRadius=contactRadius
-        local probe=field(s.player.collision,"probe")
-        local probeRadius=field(probe,"radius",3)
-        if not finite(targetRadius) or targetRadius<1 then targetRadius=1 end
-        if not finite(probeRadius) or probeRadius<1 then probeRadius=3 end
-        local maxStep=math.max(2,math.min(100,(targetRadius+probeRadius)*1.4))
+        -- Keep motion inside the native collision sweep's 300-world-unit frame budget.
+        -- A target's size must not throttle the pursuit speed on every normal frame.
         local impairment=field(s.ship,"impairment",1)
         if not finite(impairment) or impairment<=0 then
             E.stop("冲撞器已停止：推进系统状态不稳定。"); return
         end
         local movementDt=playerDt*impairment
-        local speed=math.min(s.wanted,maxStep*metersPerUnit/movementDt)
+        local speed=math.min(s.wanted,300*metersPerUnit/movementDt)
         set(s.ship,"DriveMs",speed)
         s.driveWritten=field(s.ship,"DriveMs",speed)
         call(s.model,"UpdateCruise",true,dt*1000)

@@ -1,0 +1,3 @@
+把 .ogg、.mp3 或 .wav 歌曲复制到本文件夹，也可以放在子文件夹中。
+请在游戏关闭时添加歌曲，再重新启动游戏。
+Put .ogg, .mp3, or .wav files here or in a subfolder while the game is closed, then restart the game.

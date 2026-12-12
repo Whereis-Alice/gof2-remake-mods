@@ -1,0 +1,10 @@
+{
+  "id": "gof2_kaamo_music_manual",
+  "name": "GoF2 Re 星际点唱机手动版",
+  "version": "1.0.0",
+  "author": "狐狸",
+  "description": {
+    "zh": "在卡莫酒吧或飞行中切换游戏原声与自定义歌曲。自定义歌曲需在游戏关闭时手动放入模组 tracks 文件夹。",
+    "en": "Switch between game music and custom tracks at the Kaamo Club or in flight. Copy custom songs into the mod's tracks folder while the game is closed."
+  }
+}

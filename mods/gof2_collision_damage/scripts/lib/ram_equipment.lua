@@ -2,9 +2,9 @@
 -- This module never calls Target.Damage, moves NPCs, or scans the fleet.
 local M={}
 M.specs={
-    {key="gof2_collision_damage:inertial_ram_1",speed=280,maxSpeed=900,range=800,duration=15,charge=0.5,boostFactor=2.8,soundSlot=1},
-    {key="gof2_collision_damage:inertial_ram_2",speed=360,maxSpeed=1050,range=1200,duration=20,charge=0.5,boostFactor=3.6,soundSlot=3},
-    {key="gof2_collision_damage:inertial_ram_3",speed=450,maxSpeed=1200,range=1600,duration=25,charge=0.5,boostFactor=4.5,soundSlot=5},
+    {key="gof2_collision_damage:inertial_ram_1",speed=360,maxSpeed=900,range=800,duration=15,charge=0.5,boostFactor=2.8,soundSlot=1},
+    {key="gof2_collision_damage:inertial_ram_2",speed=450,maxSpeed=1050,range=1200,duration=20,charge=0.5,boostFactor=3.6,soundSlot=3},
+    {key="gof2_collision_damage:inertial_ram_3",speed=540,maxSpeed=1200,range=1600,duration=25,charge=0.5,boostFactor=4.5,soundSlot=5},
 }
 local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
 local function vec(v)
@@ -17,6 +17,23 @@ local function sub(a,b) return {x=a.x-b.x,y=a.y-b.y,z=a.z-b.z} end
 local function mul(a,n) return {x=a.x*n,y=a.y*n,z=a.z*n} end
 local function dot(a,b) return a.x*b.x+a.y*b.y+a.z*b.z end
 local function len(a) return math.sqrt(dot(a,a)) end
+local function interceptTime(relativePosition,targetVelocity,speed)
+    local a=dot(targetVelocity,targetVelocity)-speed*speed
+    local b=2*dot(relativePosition,targetVelocity)
+    local c=dot(relativePosition,relativePosition)
+    if math.abs(a)<1e-6 then
+        if b< -1e-6 then return -c/b end
+        return nil
+    end
+    local discriminant=b*b-4*a*c
+    if discriminant<0 then return nil end
+    local root=math.sqrt(discriminant)
+    local first=(-b-root)/(2*a)
+    local second=(-b+root)/(2*a)
+    if first>0 and second>0 then return math.min(first,second) end
+    if first>0 then return first end
+    if second>0 then return second end
+end
 function M.new(game,A,R,specs)
     specs=specs or M.specs
     local E={ready=true,state=nil,pendingUse=nil,last="待机",statistics={started=0,hits=0,cancelled=0,errors=0}}
@@ -419,10 +436,20 @@ function M.new(game,A,R,specs)
         if not finite(factor) or factor<=0 then factor=1 end
         local playerDt=dt*factor
         s.elapsed=s.elapsed+playerDt
-        local velocity=A.nativeNpcVelocity(s.npc)
-        local lead=math.min(0.35,len(sub(t,p))*metersPerWorldUnit(s.player)/math.max(1,s.wanted))
         local metersPerUnit=metersPerWorldUnit(s.player)
-        s.lastAim=add(t,mul(velocity,lead/metersPerUnit)); s.aim=clr(s.lastAim)
+        local velocity=vec(A.nativeNpcVelocity(s.npc)) or {x=0,y=0,z=0}
+        local relative=sub(t,p)
+        local relativeMeters=mul(relative,metersPerUnit)
+        local intercept=interceptTime(relativeMeters,velocity,s.wanted)
+            or len(relativeMeters)/math.max(1,s.wanted)
+        -- Aim beyond the mathematical intercept to account for the remake's
+        -- finite autopilot turn rate. Tighten prediction near contact to avoid
+        -- steering past a target that is already crossing the hull.
+        local horizon=math.min(1.2,math.max(0.05,intercept*1.8))
+        local distanceMeters=distance*metersPerUnit
+        if distanceMeters<500 then horizon=math.min(horizon,0.45) end
+        if distanceMeters<150 then horizon=math.min(horizon,0.18) end
+        s.lastAim=add(t,mul(velocity,horizon/metersPerUnit)); s.aim=clr(s.lastAim)
         if s.elapsed>s.spec.duration then E.stop("冲撞器已停止：追击超时。"); return end
         local accepted=R.priority(s.target,0.6)
         if not accepted then E.stop("冲撞器已停止：碰撞制导不可用。"); return end

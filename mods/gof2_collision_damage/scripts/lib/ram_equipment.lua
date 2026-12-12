@@ -1,6 +1,7 @@
 -- Inertial guidance equipment. Native Device UI/cooldown and native flight move.
 -- This module never calls Target.Damage, moves NPCs, or scans the fleet.
 local M={}
+M.guidanceTurnScale=2.5
 M.specs={
     {key="gof2_collision_damage:inertial_ram_1",speed=360,maxSpeed=900,range=800,duration=15,charge=0.5,boostFactor=2.8,soundSlot=1},
     {key="gof2_collision_damage:inertial_ram_2",speed=450,maxSpeed=1050,range=1200,duration=20,charge=0.5,boostFactor=3.6,soundSlot=3},
@@ -303,6 +304,14 @@ function M.new(game,A,R,specs)
         if not ok then warn(start); return false end
         return start~=nil
     end
+    function E.turnScale(original,model)
+        local scale=original(model)
+        local s=E.state
+        if s and s.phase=="dashing" and model==s.model then
+            return math.max(scale,M.guidanceTurnScale)
+        end
+        return scale
+    end
     function E.fire(original,devices,entry)
         local spec=specOf(entry)
         if not spec then return original(devices,entry) end
@@ -526,12 +535,13 @@ function M.new(game,A,R,specs)
         return {phase=E.state and E.state.phase or E.pendingUse and "pending" or "idle",last=E.last,started=E.statistics.started,
             hits=E.statistics.hits,cancelled=E.statistics.cancelled,errors=E.statistics.errors}
     end
-    E.unsubscribe=R.onHit(function(target,_,_,_,targetId)
+    E.unsubscribe=R.onHit(function(target,speed,playerDamage,enemyDamage,targetId)
         local s=E.state
         if s and (targetId or A.id(target))==s.targetId then
             if s.phase=="dashing" then
                 E.statistics.hits=E.statistics.hits+1
-                E.stop("冲撞命中，进入冷却。")
+                E.stop(string.format("冲撞命中：法线接近 %.0f m/s；基础伤害 敌舰 %d／玩家 %d，护盾和装甲先吸收。",
+                    speed or 0,math.max(0,math.floor(enemyDamage or 0)),math.max(0,math.floor(playerDamage or 0))))
             else E.stop("校准时已发生接触，冲撞器进入冷却。") end
         end
     end)

@@ -13,7 +13,7 @@ return function(Equipment)
             function t:InverseTransformDirection(x) return x end
             return t
         end
-        f.model={TopSpeed=2,Throttle=0.4,FreeFlight=true,FreeVelocity=v(2),CruiseVisual=0}
+        f.model={TopSpeed=2,Throttle=0.4,FreeFlight=true,FreeVelocity=v(2),CruiseVisual=0,TurnScale=0.15}
         function f.model:UpdateCruise(on,ms) self.CruiseVisual=on and 1 or 0 end
         f.ship={id=1,Model=f.model,transform=transform(),metersPerUnit=0.05,SpeedMetersPerSecond=100,
             DriveMs=0,steeringLocked=false}
@@ -153,6 +153,8 @@ return function(Equipment)
     f.step(0.1)
     check(f.e.state.phase=="dashing","ready native collision begins dash")
     check(f.ship.autopilotTarget~=nil,"native guide is installed only when the dash starts")
+    near(f.e.turnScale(function(model) return model.TurnScale end,f.model),2.5,
+        "ram guidance temporarily raises the heavy-hull native turn scale")
     near(f.ship.DriveMs,150,"normal target size does not throttle pursuit speed during a moderate frame")
     check(f.model.Throttle==1 and f.model.CruiseVisual==1,"native engine/boost look is reused")
     check(f.calls.Play==1,"owned Fire plays its original item shot sound once")
@@ -172,6 +174,10 @@ return function(Equipment)
     near(f.model.FreeVelocity.x,2,"only the native owned drive vector returns to old free velocity")
     check(f.rules.cooldown and f.rules.cancelled==1,"actual hit starts native device cooldown")
     check(f.cleared==f.target,"only the target priority is released")
+    check(f.messages[#f.messages]=="冲撞命中：法线接近 280 m/s；基础伤害 敌舰 100／玩家 50，护盾和装甲先吸收。",
+        "ram hit reports both unchanged collision damage requests")
+    near(f.e.turnScale(function(model) return model.TurnScale end,f.model),0.15,
+        "native turn scale is restored as soon as the ram ends")
     f=fixture();f.devices.sfx={}
     function f.devices.sfx:PlayOneShot(clip,gain) f.soundGain=gain;f.soundClip=clip end
     f.begin()
@@ -313,6 +319,12 @@ return function(Equipment)
     f.step(0.1)
     check(f.e.state==nil and f.ship.DriveMs==777 and f.ship.autopilotTarget==otherGuide,"foreign drive/guide ownership survives cancellation")
     near(f.model.FreeVelocity.y,20,"foreign free velocity is preserved")
+    f=fixture();f.begin();f.step(0.25);f.step(0.25)
+    local otherModel={TurnScale=0.2}
+    near(f.e.turnScale(function(model) return model.TurnScale end,otherModel),0.2,
+        "ram turn boost never changes another flight model")
+    near(f.e.turnScale(function(model) return model.TurnScale end,f.model),2.5,
+        "ram turn boost stays active only for its own ship")
     f=fixture();f.begin();f.charge()
     local foreignGuide=function() return v(800,100) end
     f.ship.autopilotTarget=foreignGuide

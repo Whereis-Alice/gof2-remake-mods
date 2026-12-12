@@ -203,6 +203,7 @@ return function(Runtime,geometry,balance,mainSource)
    check(a==f.adapter and r==f.mainRuntime,"main shares its native adapter/runtime with equipment")
    local e={ready=true}
    function e.promote(devices) f.promotedDevices=devices end
+   function e.turnScale(original,model) return original(model) end
    function e.tick() f.equipmentTicks=(f.equipmentTicks or 0)+1 end
    function e.reset() end;function e.database() end;function e.status() return {phase="idle",errors=0} end
    for _,name in ipairs({"canFire","fire","ending","use"}) do e[name]=function(original,...) return original(...) end end
@@ -212,11 +213,13 @@ return function(Runtime,geometry,balance,mainSource)
   local loaded,err=pcall(assert(load(mainSource,"@scripts/main.lua")))
   for _,name in ipairs(names) do package.loaded[name],package.preload[name]=saved[name][1],saved[name][2] end
   check(loaded,"actual main initializes: "..tostring(err))
-  local count=0;for _ in pairs(hooks) do count=count+1 end;check(count==9,"four collision and five equipment patches installed")
+  local count=0;for _ in pairs(hooks) do count=count+1 end;check(count==10,"four collision and six equipment patches installed")
   for _,name in ipairs({"Attach","CanFire","Fire","End","Use"}) do check(hooks["GoF2Remake.Flight.PlayerDevices."..name]~=nil,"native equipment method is present: "..name) end
   check(signatures["GoF2Remake.Flight.PlayerDevices.Use"]=="int, bool","equipment Use overload is explicit")
   check(signatures["GoF2Remake.Flight.PlayerDevices.Attach"]=="GameObject, Database, Target, WeaponSystem",
    "device ordering targets the native Attach signature")
+  check(hooks["GoF2Remake.Flight.FlightModel.get_TurnScale"]~=nil,
+   "temporary guidance turn boost patches the native flight turn scale")
   local attached={}
   local result=hooks["GoF2Remake.Flight.PlayerDevices.Attach"](function() return attached end)
   check(result==attached and f.promotedDevices==attached,"native attach promotes entries after construction")

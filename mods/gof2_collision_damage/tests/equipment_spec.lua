@@ -19,7 +19,7 @@ return function(Equipment)
             DriveMs=0,steeringLocked=false}
         function f.ship:SetThrottle(n) self.Model.Throttle=n end
         f.player={id=1,kind="player",object=f.ship,transform=f.ship.transform,collision={probe={radius=3}},allowed=true}
-        f.target={id=2,Alive=true,isShip=true,hostileToPlayer=true,isActiveAndEnabled=true,radius=10,transform=transform(v(300))}
+        f.target={id=2,Alive=true,isShip=true,hostileToPlayer=true,isActiveAndEnabled=true,radius=10,transform=transform(v(2500))}
         f.npc={id=20,object={id=20},target=f.target,transform=f.target.transform,allowed=true,velocity=v()}
         f.target.npc=f.npc
         f.rules={Active=true,available=true,cancelled=0}
@@ -102,6 +102,9 @@ return function(Equipment)
             if f.ship.autopilotTarget and not f.skipNativeGuide then f.ship.autopilotTarget() end
         end
         function f.charge() for i=1,31 do f.step(1/60) end end
+        function f.chargeAt(dt)
+            for i=1,math.ceil(0.5/dt) do f.step(dt) end
+        end
         return f
     end
     local f=fixture()
@@ -121,15 +124,15 @@ return function(Equipment)
     f.step(0.1)
     check(f.e.state.phase=="dashing","ready native collision begins dash")
     check(f.ship.autopilotTarget~=nil,"native guide is installed only when the dash starts")
-    near(f.ship.DriveMs,182,"large frame adapts speed to the contact interval")
+    near(f.ship.DriveMs,9.1,"large frame converts the world-space contact interval to meters per second")
     check(f.model.Throttle==1 and f.model.CruiseVisual==1,"native engine/boost look is reused")
     check(f.calls.Play==1,"owned Fire plays its original item shot sound once")
     check(f.nativeOriginal==0,"owned device never starts native Fusion Hook")
     check(f.priorityTarget==f.target and f.priorityTTL>0,"locked enemy receives collision priority lease")
     local aim=f.ship.autopilotTarget()
-    check(aim.x==300,"native guide callback returns cached aim")
-    f.target.transform.position=v(320); f.npc.velocity=v(100);f.step(0.1)
-    check(f.ship.autopilotTarget().x>320,"lead follows the locked moving target")
+    check(aim.x==2500,"native guide callback returns cached aim")
+    f.target.transform.position=v(2700); f.npc.velocity=v(100);f.step(0.1)
+    near(f.ship.autopilotTarget().x,3400,"lead converts the target's meters-per-second velocity to world units")
     f.model.FreeVelocity=v(f.ship.DriveMs/50)
     f.listener(f.target,280,50,100,2)
     check(f.e.state==nil and f.e.statistics.hits==1,"actual matching collision stops dash")
@@ -156,12 +159,12 @@ return function(Equipment)
     f=fixture();f.fxMissing=true;f.combatAudio={boosters={}};f.begin()
     check(f.e.state~=nil and #f.warnings==0,"missing original clip remains an optional sound")
     for tier,speed in ipairs({280,360,450}) do
-        f=fixture(tier);f.begin();f.charge()
+        f=fixture(tier);f.begin();f.chargeAt(1/1000)
         near(f.ship.DriveMs,speed,"equipment tier speed "..tier)
     end
-    f=fixture();f.ship.SpeedMetersPerSecond=600;f.target.transform.position=v(600);f.begin();f.charge()
+    f=fixture();f.ship.SpeedMetersPerSecond=600;f.target.transform.position=v(8000);f.begin();f.chargeAt(1/1000)
     near(f.ship.DriveMs,690,"existing fast booster speed is respected with bounded enhancement")
-    f=fixture(3);f.model.TopSpeed=100;f.target.radius=100;f.begin();f.charge()
+    f=fixture(3);f.model.TopSpeed=100;f.target.radius=100;f.begin();f.chargeAt(1/1000)
     near(f.ship.DriveMs,1200,"extreme mod top speed has hard drive cap")
     f=fixture();f.ship.SpeedMetersPerSecond=901
     check(not f.e.canFire(f.original,f.devices,f.entry),"already faster than device cap asks pilot to slow down")
@@ -201,9 +204,15 @@ return function(Equipment)
     check(f.ship.autopilotTarget==nil and f.model.Throttle==0.4,"run-up rejection cannot steer or alter throttle")
     f=fixture();f.ship.SpeedMetersPerSecond=0;f.target.transform.position=v(80);f.npc.velocity=v(-200)
     check(not f.e.canFire(f.original,f.devices,f.entry),"incoming enemy motion also reserves calibration room")
-    f=fixture();f.target.transform.position=v(1000)
-    check(not f.e.canFire(f.original,f.devices,f.entry),"outside range rejected")
-    f=fixture();f.target.transform.position=v(1300);f.hull={center=v(),half=v(600,600,600)}
+    f=fixture();f.target.transform.position=v(17000)
+    check(not f.e.canFire(f.original,f.devices,f.entry),"800 m tier rejects target beyond its 16000 world-unit range")
+    f=fixture(2);f.target.transform.position=v(23500)
+    check(f.e.canFire(f.original,f.devices,f.entry),"1200 m tier range converts to 24000 world units")
+    f=fixture(3);f.target.transform.position=v(31500)
+    check(f.e.canFire(f.original,f.devices,f.entry),"1600 m tier range converts to 32000 world units")
+    f=fixture();f.target.transform.position=v(15000)
+    check(f.e.canFire(f.original,f.devices,f.entry),"800 m tier remains usable near its advertised outer range")
+    f=fixture();f.target.transform.position=v(3000);f.hull={center=v(),half=v(600,600,600)}
     check(f.e.canFire(f.original,f.devices,f.entry),"large mod ship uses hull-edge reach rather than centre distance")
     f=fixture();f.ready=false;f.begin();for i=1,5 do f.step(0.1) end
     check(f.e.state.phase=="charging" and f.ship.DriveMs==0,"priority qualification warm-up precedes dash")
@@ -214,7 +223,7 @@ return function(Equipment)
     f.step(0.5)
     check(f.e.state==nil and f.rules.cooldown,"stalled frame cancels instead of a teleport-sized move")
     f=fixture();f.begin();f.step(0.25);f.step(0.25)
-    check(f.ship.DriveMs<=((10+3)*1.4)/0.25,"low-FPS step is shorter than primitive contact interval")
+    near(f.ship.DriveMs,((10+3)*1.4*0.05)/0.25,"low-FPS contact cap converts world units per second to meters per second")
     f.e.use(f.original,f.devices,0,false)
     check(f.e.state==nil and f.rules.cooldown and f.ship.DriveMs==0,"second native device press manually cancels")
     check(f.nativeOriginal==0,"manual cancellation is not passed through native unavailable Use")
@@ -257,7 +266,7 @@ return function(Equipment)
     f.charge();f.model.FreeVelocity=v(f.ship.DriveMs/50);f.e.reset()
     near(f.model.Throttle,0.8,"control snapshots use pilot throttle at dash takeover, not activation")
     near(f.model.FreeVelocity.x,4,"control snapshots use current native inertia after calibration")
-    f=fixture();f.begin();f.ship.SpeedMetersPerSecond=400;f.charge()
+    f=fixture();f.begin();f.ship.SpeedMetersPerSecond=400;f.chargeAt(1/1000)
     near(f.ship.DriveMs,460,"native acceleration during calibration is respected at dash takeover")
     f=fixture();f.begin();local calibrationGuide=function() return v(900) end
     f.ship.autopilotTarget=calibrationGuide;f.charge()

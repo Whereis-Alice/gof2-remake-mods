@@ -76,12 +76,15 @@ function M.new(game,A,R,specs)
             and not field("GoF2Remake.Flight.Navigation","Cruising",false)
             and not field(player and player.object,"steeringLocked",false)
     end
+    local function metersPerWorldUnit(player)
+        local units=field(player and player.object,"metersPerUnit",0.05)
+        return finite(units) and units>0 and units or 0.05
+    end
     local function actualSpeed(player)
         local speed=field(player.object,"SpeedMetersPerSecond",0)
         if not finite(speed) or speed<0 then speed=0 end
         local model=field(player.object,"Model")
-        local units=field(player.object,"metersPerUnit",0.05)
-        if not finite(units) or units<=0 then units=0.05 end
+        local units=metersPerWorldUnit(player)
         local top=field(model,"TopSpeed",0)*units*1000
         if not finite(top) or top<0 then top=0 end
         return speed,top
@@ -151,9 +154,10 @@ function M.new(game,A,R,specs)
         end
         -- Calibration leaves ordinary flight and inertia alone. Reserve room
         -- for that natural motion instead of steering early or braking it.
-        local runup=probeRadius+15+approach*spec.charge
+        local metersPerUnit=metersPerWorldUnit(player)
+        local runup=probeRadius+15+approach*spec.charge/metersPerUnit
         if not distance or distance<=runup then return nil,"起跑距离不足，请先与目标拉开距离。" end
-        if distance>spec.range then return nil,"锁定敌舰不在冲撞器射程内。" end
+        if distance>spec.range/metersPerUnit then return nil,"锁定敌舰不在冲撞器射程内。" end
         if speed>spec.maxSpeed then return nil,"当前航速过高，请减速后启动冲撞器。" end
         return {player=player,target=target,npc=npc,hull=hull,position=p,targetPosition=center or t,
             wanted=math.min(spec.maxSpeed,math.max(spec.speed,speed*1.15,top*spec.boostFactor))}
@@ -332,14 +336,15 @@ function M.new(game,A,R,specs)
         local distance,t,contactRadius
         if p then distance,t,contactRadius=surface(s.target,s.npc,s.hull,p) end
         if not p or not t then E.stop("冲撞器已停止：目标位置不可用。"); return end
-        if distance>s.spec.range*1.5 then E.stop("冲撞器已停止：目标脱离射程。"); return end
+        if distance>s.spec.range*1.5/metersPerWorldUnit(s.player) then E.stop("冲撞器已停止：目标脱离射程。"); return end
         local factor=field("GoF2Remake.Flight.TimeExtender","PlayerFactor",1)
         if not finite(factor) or factor<=0 then factor=1 end
         local playerDt=dt*factor
         s.elapsed=s.elapsed+playerDt
         local velocity=A.nativeNpcVelocity(s.npc)
-        local lead=math.min(0.35,len(sub(t,p))/math.max(1,s.wanted))
-        s.lastAim=add(t,mul(velocity,lead)); s.aim=clr(s.lastAim)
+        local lead=math.min(0.35,len(sub(t,p))*metersPerWorldUnit(s.player)/math.max(1,s.wanted))
+        local metersPerUnit=metersPerWorldUnit(s.player)
+        s.lastAim=add(t,mul(velocity,lead/metersPerUnit)); s.aim=clr(s.lastAim)
         if s.elapsed>s.spec.duration then E.stop("冲撞器已停止：追击超时。"); return end
         local accepted=R.priority(s.target,0.6)
         if not accepted then E.stop("冲撞器已停止：碰撞制导不可用。"); return end
@@ -392,7 +397,7 @@ function M.new(game,A,R,specs)
             E.stop("冲撞器已停止：推进系统状态不稳定。"); return
         end
         local movementDt=playerDt*impairment
-        local speed=math.min(s.wanted,maxStep/movementDt)
+        local speed=math.min(s.wanted,maxStep*metersPerUnit/movementDt)
         set(s.ship,"DriveMs",speed)
         s.driveWritten=field(s.ship,"DriveMs",speed)
         call(s.model,"UpdateCruise",true,dt*1000)

@@ -89,6 +89,8 @@ local function clear()
     if not state then return end
     current = nil
     state.player.cancel()
+    if state.player and state.player.external_track() and state.apply_external then pcall(state.apply_external, nil) end
+    if KaamoMusicImport then pcall(KaamoMusicImport.stop) end
     release_audio(state)
 end
 
@@ -100,9 +102,50 @@ local function refresh(level)
     local source = game.field(traffic, "music")
     if not source then return nil end
     local state = { level = level, traffic = traffic, native = source }
+    local function apply_external(track)
+        if not KaamoMusicImport then return false end
+        if track then
+            if state.source then
+                local source = state.source
+                state.source = nil
+                pcall(function() source:Stop() end)
+                pcall(function() unity_object.Destroy(source) end)
+            end
+            if not state.muted then
+                state.native_mute = state.native.mute
+                state.native.mute = true
+                state.muted = true
+            end
+            KaamoMusicImport.sync(navigation.MusicPaused, settings.MusicVolume * space_hooks.SceneMusic)
+        else
+            KaamoMusicImport.stop()
+            unmute_native(state)
+        end
+        return true
+    end
+
+    local function sync_external()
+        if not state.player.external_track() or not KaamoMusicImport then return end
+        if not KaamoMusicImport.active() then
+            apply_external(nil)
+            state.player.external_lost()
+            return
+        end
+        local override = in_control(level)
+        if override and not state.muted then
+            state.native_mute = state.native.mute
+            state.native.mute = true
+            state.muted = true
+        elseif not override then
+            unmute_native(state)
+        end
+        KaamoMusicImport.sync(not override or navigation.MusicPaused,
+            settings.MusicVolume * space_hooks.SceneMusic)
+    end
+
     state.player = music.new_player("flightTrack", function()
         return current == state and flight_level() == level and state.traffic == level.Traffic
-    end, function(clip) return apply_track(state, clip) end)
+    end, function(clip) return apply_track(state, clip) end, apply_external, sync_external, level)
     current = state
     state.player.restore()
     return state
@@ -116,7 +159,10 @@ game.on("lateUpdate", function()
         if not current and (not saved or saved == "default") then return end
     end
     local state = refresh(flight_level())
-    if state then sync_audio(state) end
+    if state then
+        if state.sync_external then state.sync_external() end
+        if state.source then sync_audio(state) end
+    end
 end)
 
 game.on("scene", clear)

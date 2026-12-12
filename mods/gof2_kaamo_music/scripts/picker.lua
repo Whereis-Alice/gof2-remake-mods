@@ -175,6 +175,9 @@ local function open_picker(root, playback, options)
     search.name = "kaamo-music-search"
     search.label = music.text("搜索", "Search")
     search.tooltip = music.text("按歌名、文件夹或曲目分组搜索", "Search by title, folder, or group")
+    local page = 1
+    local page_size = 50
+    local render
     local function tool_button(parent, caption, callback)
         local node = add_control(parent, caption, callback, {
             height = 36, paddingTop = 0, paddingBottom = 0, paddingLeft = 10, paddingRight = 10,
@@ -185,9 +188,44 @@ local function open_picker(root, playback, options)
     end
     if KaamoMusicImport then
         tool_button(tools, music.text("添加歌曲", "Add songs"), function() KaamoMusicImport.start("files") end)
-        tool_button(tools, music.text("添加文件夹", "Add folder"), function() KaamoMusicImport.start("folder") end)
+        tool_button(tools, music.text("登记曲库", "Register library"), function() KaamoMusicImport.register() end)
+        tool_button(tools, music.text("刷新曲库", "Refresh libraries"), function() KaamoMusicImport.refresh() end)
     end
-
+    local library_row = add(panel, element.__new(), {
+        flexDirection = "Row", flexWrap = "Wrap", alignItems = "Center", flexShrink = 0,
+        paddingLeft = 15, paddingRight = 15, paddingBottom = 8,
+    })
+    local libraries = KaamoMusicImport and KaamoMusicImport.libraries() or {}
+    local selected_library
+    local function library_label()
+        if not selected_library then return music.text("全部曲库", "All libraries") end
+        for _, library in ipairs(libraries) do
+            if library.id == selected_library then
+                return library.name .. (library.available and "" or music.text("（不可用）", " (unavailable)"))
+            end
+        end
+        return music.text("全部曲库", "All libraries")
+    end
+    local function choose_library()
+        if #libraries == 0 then return end
+        local at = 0
+        for index, library in ipairs(libraries) do
+            if library.id == selected_library then at = index end
+        end
+        selected_library = at == #libraries and nil or libraries[at + 1].id
+        page = 1
+        if render then render(false) end
+    end
+    local filter_button = tool_button(library_row, library_label(), choose_library)
+    filter_button.name = "kaamo-music-library-filter"
+    local remove_library_button
+    if KaamoMusicImport then
+        remove_library_button = tool_button(library_row, music.text("移除所选曲库登记", "Remove selected library"), function()
+            if selected_library then KaamoMusicImport.remove(selected_library) end
+        end)
+        remove_library_button.name = "kaamo-music-remove-library"
+        remove_library_button:SetEnabled(false)
+    end
     local list = scroll.__new()
     list.name = "kaamo-music-track-list"
     list:AddToClassList("gof-no-scroll-bar")
@@ -201,9 +239,6 @@ local function open_picker(root, playback, options)
         flexDirection = "Row", alignItems = "Center", justifyContent = "SpaceBetween", flexShrink = 0,
         paddingLeft = 15, paddingRight = 15, paddingTop = 4, paddingBottom = 4,
     })
-    local page = 1
-    local page_size = 50
-    local render
     local previous_page = tool_button(footer, music.text("上一页", "Previous"), function() page = page - 1; render(true) end)
     local page_label = add(footer, label.__new(""), { fontSize = 16, color = "#83a7bc" })
     local next_page = tool_button(footer, music.text("下一页", "Next"), function() page = page + 1; render(true) end)
@@ -224,6 +259,7 @@ local function open_picker(root, playback, options)
         for _, track in ipairs(tracks) do
             local haystack = (track.label .. " " .. (track.group or "") .. " " .. track.id):lower()
             local match = true
+            if selected_library and track.id ~= "default" and track.library ~= selected_library then match = false end
             for _, word in ipairs(words) do
                 if not haystack:find(word, 1, true) then match = false; break end
             end
@@ -235,6 +271,8 @@ local function open_picker(root, playback, options)
         previous_page:SetEnabled(page > 1)
         next_page:SetEnabled(page < pages)
         page_label.text = page .. " / " .. pages
+        filter_button.text = library_label()
+        if remove_library_button then remove_library_button:SetEnabled(selected_library ~= nil) end
 
         for _, handle in ipairs(row_handles) do pcall(game.off, handle) end
         row_handles = {}
@@ -307,6 +345,12 @@ local function open_picker(root, playback, options)
         local current_query = search.value or ""
         if query ~= current_query or current_revision ~= revision then
             if current_revision ~= revision then tracks = playback.tracks() end
+            libraries = KaamoMusicImport and KaamoMusicImport.libraries() or {}
+            if selected_library then
+                local available = false
+                for _, library in ipairs(libraries) do if library.id == selected_library then available = true end end
+                if not available then selected_library = nil end
+            end
             page, query, revision = 1, current_query, current_revision
             render(false)
         end

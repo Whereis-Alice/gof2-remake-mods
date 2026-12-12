@@ -84,13 +84,17 @@ function Show-ImportDialog([string]$Kind) {
     $owner.Show()
     $owner.Activate()
     try {
-        if ($Kind -eq 'folder') {
+        if ($Kind -in 'folder', 'register') {
             $dialog = New-Object Windows.Forms.FolderBrowserDialog
-            $dialog.Description = Get-ImportText '选择曲库文件夹。支持的歌曲和子文件夹将复制到星际点唱机。' 'Select a music folder. Its audio files and subfolders will be copied.'
+            $dialog.Description = if ($Kind -eq 'register') {
+                Get-ImportText '选择要在星际点唱机中播放的曲库文件夹。歌曲保留在原文件夹。' 'Choose a music folder to play in the jukebox. Songs stay in the selected folder.'
+            }
+            else { Get-ImportText '选择曲库文件夹。支持的歌曲和子文件夹将复制到星际点唱机。' 'Select a music folder. Its audio files and subfolders will be copied.' }
             $dialog.ShowNewFolderButton = $false
             try {
                 if ($dialog.ShowDialog($owner) -eq [Windows.Forms.DialogResult]::OK) {
                     $root = [IO.DirectoryInfo]::new($dialog.SelectedPath)
+                    if ($Kind -eq 'register') { return @{ Root = $root } }
                     return @{ Root = $root; Files = @(Get-LibraryFiles $root) }
                 }
             }
@@ -192,8 +196,21 @@ function Read-Requests([string]$Path, $Cursor) {
             $Cursor.Partial = $lines[-1]
             if ($Cursor.Partial.Length -gt 512) { $Cursor.Partial = ' ' }
             for ($i = 0; $i -lt $lines.Count - 1; $i++) {
-                if ($lines[$i].TrimEnd("`r") -cmatch '^Mod script gof2_kaamo_music: \[GoF2MusicImport\] ([A-Za-z0-9_-]{1,80}) (files|folder)$') {
-                    @{ Id = $Matches[1]; Kind = $Matches[2] }
+                $line = $lines[$i].TrimEnd("`r")
+                if ($line -cmatch '^Mod script gof2_kaamo_music: \[GoF2MusicImport\] ([A-Za-z0-9_-]{1,80}) (files|folder|register|refresh)$') {
+                    @{ Id = $Matches[1]; Kind = $Matches[2]; Track = $null }
+                }
+                elseif ($line -cmatch '^Mod script gof2_kaamo_music: \[GoF2MusicImport\] ([A-Za-z0-9_-]{1,80}) remove ([0-9a-f]{32})$') {
+                    @{ Id = $Matches[1]; Kind = 'remove'; Track = $Matches[2] }
+                }
+                elseif ($line -cmatch '^Mod script gof2_kaamo_music: \[GoF2MusicPlayback\] ([A-Za-z0-9_-]{1,80}) play ([0-9a-f]{32}) (0(?:\.\d{1,4})?|1(?:\.0{1,4})?)$') {
+                    @{ Id = $Matches[1]; Kind = 'play'; Track = $Matches[2]; Volume = [double]::Parse($Matches[3], [Globalization.CultureInfo]::InvariantCulture) }
+                }
+                elseif ($line -cmatch '^Mod script gof2_kaamo_music: \[GoF2MusicPlayback\] ([A-Za-z0-9_-]{1,80}) sync ([01]) (0(?:\.\d{1,4})?|1(?:\.0{1,4})?)$') {
+                    @{ Id = $Matches[1]; Kind = 'sync'; Paused = $Matches[2] -eq '1'; Volume = [double]::Parse($Matches[3], [Globalization.CultureInfo]::InvariantCulture) }
+                }
+                elseif ($line -cmatch '^Mod script gof2_kaamo_music: \[GoF2MusicPlayback\] ([A-Za-z0-9_-]{1,80}) stop$') {
+                    @{ Id = $Matches[1]; Kind = 'stop' }
                 }
             }
         }
@@ -204,6 +221,9 @@ function Read-Requests([string]$Path, $Cursor) {
 
 if ($MyInvocation.InvocationName -eq '.') { return }
 
+. (Join-Path $PSScriptRoot 'External-Library.ps1')
+. (Join-Path $PSScriptRoot 'External-Player.ps1')
+
 $mod = [IO.Path]::GetFullPath((Join-Path $GamePath 'Mods\gof2_kaamo_music'))
 $metadataPath = Join-Path $mod 'mod.json'
 if (-not (Test-Path -LiteralPath $metadataPath -PathType Leaf)) { throw 'Install the folder version of the GoF2 Re Jukebox first.' }
@@ -212,7 +232,9 @@ if ($metadata.id -cne 'gof2_kaamo_music' -or ([IO.File]::GetAttributes($mod) -ba
     throw 'The expected GoF2 Re Jukebox folder mod could not be verified.'
 }
 $tracks = Get-SafeDirectory $mod 'tracks'
-$receipt = Join-Path (Get-SafeDirectory $mod 'import') 'receipt.txt'
+$inbox = Get-SafeDirectory $mod 'import'
+$receipt = Join-Path $inbox 'receipt.txt'
+$playbackReceipt = Join-Path $inbox 'playback.txt'
 $cursor = @{ Created = $null; Offset = 0; Partial = ''; SkipExisting = [IO.File]::Exists($LogPath) }
 $handled = New-Object 'System.Collections.Generic.HashSet[string]'
 $mutex = [Threading.Mutex]::new($false, 'Local\GoF2ReMusicImportHelper')
@@ -220,9 +242,12 @@ $locked = $false
 $trayIcon = $null
 $menu = $null
 $script:quit = $false
+$playback = $null
+$clock = [Diagnostics.Stopwatch]::StartNew()
 try {
     try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
     if (-not $locked) { throw 'The GoF2 Re music import helper is already open.' }
+    $library = Initialize-ExternalLibrary $mod
     Add-Type -AssemblyName System.Windows.Forms
     [Windows.Forms.Application]::EnableVisualStyles()
     if ($Tray) {
@@ -237,21 +262,72 @@ try {
         $trayIcon.Visible = $true
     }
     else {
-        Write-Host (Get-ImportText '星际点唱机导入助手已就绪。保持此窗口打开，在游戏内点击「添加歌曲」或「添加文件夹」。按 Ctrl+C 退出。' 'GoF2 Re Jukebox music import is ready. Leave this window open, then choose Add Songs or Add Folder in the game. Ctrl+C exits.')
+        Write-Host (Get-ImportText '星际点唱机导入助手已就绪。保持此窗口打开，在游戏内点击「添加歌曲」或「登记曲库」。按 Ctrl+C 退出。' 'GoF2 Re Jukebox music import is ready. Leave this window open, then choose Add Songs or Register Library in the game. Ctrl+C exits.')
     }
     while (-not $script:quit) {
         foreach ($request in @(Read-Requests $LogPath $cursor)) {
+            if ($request.Kind -eq 'sync') {
+                if ($playback -and $request.Id -ceq $playback.Id) {
+                    $playback.LastSync = $clock.Elapsed.TotalSeconds
+                    Set-AuxTrackPaused $request.Paused
+                    Set-AuxTrackVolume $request.Volume
+                }
+                continue
+            }
+            if ($request.Kind -eq 'stop') {
+                Stop-AuxTrack
+                $playback = $null
+                Write-Receipt $playbackReceipt $request.Id 'idle' 0
+                continue
+            }
             if (-not $handled.Add($request.Id)) { continue }
+            if ($request.Kind -eq 'play') {
+                $file = Find-ExternalTrack $library $request.Track
+                if ($file) {
+                    Start-AuxTrack $file $request.Volume
+                    $playback = @{ Id = $request.Id; Track = $request.Track; LastSync = $clock.Elapsed.TotalSeconds; Status = 'opening' }
+                    Write-Receipt $playbackReceipt $request.Id 'opening' 0
+                }
+                else {
+                    Stop-AuxTrack
+                    $playback = $null
+                    Write-Receipt $playbackReceipt $request.Id 'error' 0
+                }
+                continue
+            }
             $count = 0
             $status = 'cancel'
             try {
-                Write-Receipt $receipt $request.Id 'open' 0
-                $selection = Show-ImportDialog $request.Kind
-                if ($selection) {
-                    $result = Import-Selection $selection $tracks
-                    $count = $result.Count
-                    $status = if ($result.Failed -and -not $count) { 'error' } else { 'ok' }
-                    Write-Host ((Get-ImportText '已导入 {0} 首歌曲。' 'Imported {0} song(s).') -f $count)
+                if ($request.Kind -eq 'remove') {
+                    $status = if (Remove-ExternalLibrary $library $request.Track) { 'ok' } else { 'error' }
+                    if ($playback -and -not (Find-ExternalTrack $library $playback.Track)) {
+                        Stop-AuxTrack
+                        Write-Receipt $playbackReceipt $playback.Id 'idle' 0
+                        $playback = $null
+                    }
+                }
+                elseif ($request.Kind -eq 'refresh') {
+                    Update-ExternalLibrary $library
+                    if ($playback -and -not (Find-ExternalTrack $library $playback.Track)) {
+                        Stop-AuxTrack
+                        Write-Receipt $playbackReceipt $playback.Id 'idle' 0
+                        $playback = $null
+                    }
+                    $status = 'ok'
+                }
+                else {
+                    Write-Receipt $receipt $request.Id 'open' 0
+                    $selection = Show-ImportDialog $request.Kind
+                    if ($selection -and $request.Kind -eq 'register') {
+                        $count = Add-ExternalLibrary $library $selection.Root
+                        $status = 'ok'
+                    }
+                    elseif ($selection) {
+                        $result = Import-Selection $selection $tracks
+                        $count = $result.Count
+                        $status = if ($result.Failed -and -not $count) { 'error' } else { 'ok' }
+                        Write-Host ((Get-ImportText '已导入 {0} 首歌曲。' 'Imported {0} song(s).') -f $count)
+                    }
                 }
             }
             catch {
@@ -260,11 +336,29 @@ try {
             }
             Write-Receipt $receipt $request.Id $status $count
         }
+        if ($playback) {
+            if ($clock.Elapsed.TotalSeconds - $playback.LastSync -gt 12) {
+                Stop-AuxTrack
+                Write-Receipt $playbackReceipt $playback.Id 'idle' 0
+                $playback = $null
+            }
+        }
+        if ($playback) {
+            Pump-AuxTrack
+            $state = Get-AuxTrackState
+            if ($state -cne $playback.Status) {
+                Write-Receipt $playbackReceipt $playback.Id $state 0
+                $playback.Status = $state
+            }
+            if ($state -in 'idle', 'error') { $playback = $null }
+        }
         if ($Tray) { [Windows.Forms.Application]::DoEvents() }
         Start-Sleep -Milliseconds 350
     }
 }
 finally {
+    Stop-AuxTrack
+    if ($playback) { Write-Receipt $playbackReceipt $playback.Id 'idle' 0 }
     if ($trayIcon) { $trayIcon.Visible = $false; $trayIcon.Dispose() }
     if ($menu) { $menu.Dispose() }
     if ($locked) { $mutex.ReleaseMutex() }

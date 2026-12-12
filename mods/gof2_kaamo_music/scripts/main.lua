@@ -72,7 +72,9 @@ end
 local audio_extensions = { ogg = true, mp3 = true, wav = true }
 local custom_group = { zh = "自定义音乐", en = "Custom Music" }
 local custom_tracks = {}
+local registered_tracks = {}
 local library_revision = 0
+local external_library_revision = ""
 
 local function reload_custom()
     for _, track in ipairs(custom_tracks) do by_id[track.id] = nil end
@@ -92,6 +94,31 @@ local function reload_custom()
 end
 
 reload_custom()
+
+local function reload_registered()
+    local importer = KaamoMusicImport
+    if not importer then return end
+    local revision = importer.revision()
+    if revision == external_library_revision then return end
+    external_library_revision = revision
+    for _, track in ipairs(registered_tracks) do by_id[track.id] = nil end
+    registered_tracks = {}
+    for _, external in ipairs(importer.tracks()) do
+        local track = {
+            id = external.id,
+            external_id = external.external_id,
+            library = external.library,
+            zh = external.zh,
+            en = external.en,
+            caption = external.caption,
+            group = external.group,
+            external = true,
+        }
+        registered_tracks[#registered_tracks + 1] = track
+        by_id[track.id] = track
+    end
+    library_revision = library_revision + 1
+end
 
 local current
 local next_check = 0
@@ -130,7 +157,9 @@ local function soundtrack_clip(station, track)
 end
 
 local function select_track(state, id, remember)
+    reload_registered()
     -- Only the latest selection for this visit can complete an asynchronous load.
+    if state.pending and state.pending.external and KaamoMusicImport then KaamoMusicImport.stop() end
     local request = {}
     state.request = request
     state.pending = nil
@@ -152,6 +181,10 @@ local function select_track(state, id, remember)
             state.error = text("无法播放：", "Could not play: ") .. label(track)
             return
         end
+        if state.external_track then
+            state.apply_external(nil)
+            state.external_track = nil
+        end
         if not state.apply(clip) then
             state.error = text("无法播放：", "Could not play: ") .. label(track)
             return
@@ -163,7 +196,35 @@ local function select_track(state, id, remember)
         end
     end
 
-    if track.file then
+    if track.external then
+        local importer = KaamoMusicImport
+        if not importer or not state.apply_external then
+            state.error = text("外部曲库播放助手不可用", "External library playback is unavailable")
+            return
+        end
+        state.pending = track
+        importer.play(track.external_id, 0, function(ready)
+            if state.request ~= request then return end
+            if not state.available() then
+                state.pending = nil
+                importer.stop()
+                return
+            end
+            state.pending = nil
+            if not ready or not state.apply_external(track) then
+                if state.external_track then state.apply_external(nil); state.external_track = nil end
+                state.error = text("无法播放：", "Could not play: ") .. label(track)
+                return
+            end
+            state.external_track = track
+            state.playing = track
+            state.error = nil
+            if remember and game.config[state.preference] ~= id then
+                game.config[state.preference] = id
+                game.saveConfig()
+            end
+        end)
+    elseif track.file then
         state.pending = track
         local ok, found = pcall(game.sound, track.file, apply)
         if not ok or found == false then apply(nil) end
@@ -175,14 +236,17 @@ local function select_track(state, id, remember)
 end
 
 local function catalog()
+    reload_registered()
     local result = {}
     local function collect(group)
         for _, track in ipairs(group) do
-            result[#result + 1] = { id = track.id, label = track.caption or label(track), group = track.group and label(track.group) }
+            result[#result + 1] = { id = track.id, label = track.caption or label(track),
+                group = track.group and label(track.group), library = track.library }
         end
     end
     collect(tracks)
     collect(custom_tracks)
+    collect(registered_tracks)
     return result
 end
 
@@ -199,8 +263,9 @@ local function restore(state)
     if type(saved) == "string" and saved ~= default_track.id then select_track(state, saved, false) end
 end
 
-local function new_player(preference, available, apply)
-    local state = { preference = preference, available = available, apply = apply, playing = default_track }
+local function new_player(preference, available, apply, apply_external, sync_external, station)
+    local state = { preference = preference, available = available, apply = apply, station = station,
+        apply_external = apply_external, sync_external = sync_external, playing = default_track }
     return {
         tracks = catalog,
         playing = function() return state.playing.id end,
@@ -208,12 +273,27 @@ local function new_player(preference, available, apply)
         select = function(id) select_track(state, id, true) end,
         restore = function() restore(state) end,
         cancel = function() state.request = nil end,
+        external_track = function() return state.external_track end,
+        sync_external = function()
+            if state.external_track and state.sync_external then state.sync_external() end
+        end,
+        external_lost = function()
+            state.external_track = nil
+            state.playing = default_track
+            state.error = text("外部音乐已停止", "External track stopped")
+        end,
     }
 end
 
 local function refresh(station)
     if current and current.station == station then return current end
-    current = nil
+    if current then
+        local previous = current
+        current = nil
+        previous.request = nil
+        if previous.player.external_track() and previous.apply_external then pcall(previous.apply_external, nil) end
+        if KaamoMusicImport then pcall(KaamoMusicImport.stop) end
+    end
     if not station or station.PlayerDeparting or not station.musicSource then return nil end
     local source = station.musicSource
     local state = {
@@ -221,6 +301,7 @@ local function refresh(station)
         source = source,
         original_clip = source.clip,
         original_loop = source.loop,
+        original_mute = source.mute,
         preference = "track",
         playing = default_track,
     }
@@ -230,8 +311,32 @@ local function refresh(station)
         state.applied = clip
         return true
     end
+    state.apply_external = function(track)
+        if not KaamoMusicImport then return false end
+        if track then
+            source.mute = true
+            KaamoMusicImport.sync(false, Settings.MusicVolume * game.type("GoF2Remake.World.SpaceHooks").SceneMusic)
+        else
+            KaamoMusicImport.stop()
+            source.mute = state.original_mute
+        end
+        return true
+    end
+    state.sync_external = function()
+        if not state.player.external_track() or not KaamoMusicImport then return end
+        if not KaamoMusicImport.active() then
+            state.external_track = nil
+            state.apply_external(nil)
+            state.player.external_lost()
+            return
+        end
+        local paused = Time.timeScale == 0 or state.station.MusicHeld == true
+        local volume = Settings.MusicVolume * game.type("GoF2Remake.World.SpaceHooks").SceneMusic
+        KaamoMusicImport.sync(paused, volume)
+    end
     current = state
-    restore(state)
+    state.player = new_player("track", state.available, state.apply, state.apply_external, state.sync_external, station)
+    state.player.restore()
     return state
 end
 
@@ -239,18 +344,25 @@ game.on("lateUpdate", function()
     if Time.unscaledTime < next_check then return end
     next_check = Time.unscaledTime + 0.2
     refresh(level())
+    if current and current.player then current.player.sync_external() end
 end)
 
 game.on("stop", function()
     local state = current
     current = nil
-    if not state or not state.applied then return end
+    if not state then
+        if KaamoMusicImport then pcall(KaamoMusicImport.stop) end
+        return
+    end
     -- Unity may already have destroyed the scene objects when the script driver stops.
     pcall(function()
-        if level() == state.station and state.source.clip == state.applied then
+        if state.player and state.player.external_track() and state.apply_external then
+            state.apply_external(nil)
+        elseif state.applied and level() == state.station and state.source.clip == state.applied then
             play(state.source, state.original_clip, state.original_loop)
         end
     end)
+    if KaamoMusicImport then pcall(KaamoMusicImport.stop) end
 end)
 
 KaamoMusic = {
@@ -260,16 +372,16 @@ KaamoMusic = {
         return refresh(level()) and catalog() or {}
     end,
     playing = function()
-        return current and current.playing.id
+        return current and current.player.playing()
     end,
-    status = function() return status(current) end,
+    status = function() return current and current.player.status() or "" end,
     select = function(id)
         local station = level()
         if not station or station.PlayerDeparting then return end
         local state = refresh(station)
-        if state then select_track(state, id, true) end
+        if state then state.player.select(id) end
     end,
     new_player = new_player,
     reload_custom = reload_custom,
-    library_revision = function() return library_revision end,
+    library_revision = function() reload_registered(); return tostring(library_revision) .. ":" .. tostring(external_library_revision) end,
 }

@@ -1,10 +1,10 @@
 {
   "id": "gof2_kaamo_music",
   "name": "GoF2 Re 星际点唱机",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "author": "狐狸",
   "description": {
-    "zh": "在单人游戏的卡莫酒吧点歌，或在飞行中打开「行动 → 舰载音响」。收录 35 首内置原声，支持搜索曲库及通过 Windows 导入助手添加歌曲或文件夹。",
-    "en": "Play 35 built-in tracks and search your library at the Kaamo Club lounge or via Ship Stereo. The Windows import helper adds songs or entire folders. Single player only."
+    "zh": "在卡莫酒吧或飞行中点歌。收录 35 首内置原声，可登记多个原位曲库文件夹，或将单曲复制到模组目录。需要 Windows 导入助手。",
+    "en": "Play 35 built-in tracks at the Kaamo Club or in flight. Register multiple music folders in place or copy individual songs into the mod. Requires the Windows import helper. Single player only."
   }
 }

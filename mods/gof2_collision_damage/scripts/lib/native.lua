@@ -185,7 +185,7 @@ function M.attach(A,game)
         end
         local center=A.position(player)
         if not center then return end
-        call(nearList,"Clear")
+        nearList:Clear()
         -- Native cells cover the immediate contact zone and one approach cell.
         -- Broad spheres automatically add large hulls to the returned lists.
         local cells={}
@@ -489,7 +489,8 @@ function M.attach(A,game)
                                 if proxy.pad~=pad or proxy.volumeHull~=hull then
                                     local volume=call("GoF2Remake.Flight.CollisionVolume","Box",clr(center),clr(add(hull.half,{x=pad,y=pad,z=pad})))
                                     local volumes=A.field(proxy.obstacle,"volumes")
-                                    call(volumes,"Clear"); call(volumes,"Add",volume)
+                                    volumes:Clear()
+                                    call(volumes,"Add",volume)
                                     proxy.pad=pad; proxy.volumeHull=hull
                                 end
                                 state.added[#state.added+1]=proxy.obstacle

@@ -5,7 +5,16 @@ return function(Native)
  local function v(x,y,z) return {x=x or 0,y=y or 0,z=z or 0} end
  local function fixture()
   local f={frame=1,mode=0,physics=0,nearCalls=0,copies=0,hulls=0,adds=0,destroys=0,warnings={},overlaps={},actorList={},reads={},calls={},nextId=10000}
-  f.shared={items={1,2,3},Count=3,shared=true};f.owned={items={},Count=0,owned=true};f.all={items={},Count=0,all=true}
+   local function list(items,flags)
+    local result=flags or {}
+    result.items=items or {};result.Count=#result.items
+    function result:Clear()
+     check(not self.shared,"never clear shared TargetGrid index")
+     self.items={};self.Count=0;f.listClears=(f.listClears or 0)+1
+    end
+    return result
+   end
+   f.shared=list({1,2,3},{shared=true});f.owned=list(nil,{owned=true});f.all=list(nil,{all=true})
   local transform={id=1,position=v(),rotation={},lossyScale=v(1,1,1),forward=v(1)}
   f.player={id=1,kind="player",transform=transform,position=v(),object={}}
   f.shape={id=101,enabled=true,center=v(),size=v(2,3,4),transform=transform}
@@ -54,7 +63,7 @@ return function(Native)
    if f.failCall==m then error("injected native call failure: "..m) end
    if m=="Spheres" then return f.shared end
    if m=="GetRange" then if f.noRange then return nil elseif f.sameRange then return f.shared else return f.owned end end
-   if m=="Clear" then check(not o.shared,"never clear shared TargetGrid index");o.items={};o.Count=0;return end
+    if m=="Clear" then check(false,"Clear must use the public CLR List method");return end
    if m=="Near" then f.nearCalls=f.nearCalls+1;for _,target in ipairs(f.actorList) do add(p[3],target) end;return end
    if m=="RemoveRange" then
     check(o.owned,"truncate only independent near list")
@@ -150,7 +159,7 @@ return function(Native)
   function game.addComponent(object,name)
    check(name=="GoF2Remake.Flight.Obstacle","only native Obstacle is added")
    f.adds=f.adds+1;f.nextId=f.nextId+1
-   local o={id=f.nextId,isObstacle=true,enabled=true,gameObject=object,transform=object.transform,volumes={items={},Count=0}}
+   local o={id=f.nextId,isObstacle=true,enabled=true,gameObject=object,transform=object.transform,volumes=list()}
    object.obstacle=o;add(f.all,o) -- Native OnEnable registers this component.
    return o
   end
@@ -175,6 +184,7 @@ return function(Native)
  check(f.collision.probe.radius==3,"weapon probe radius is never expanded")
  check(f.hulls==0 and f.physics==0 and (f.reads.overlaps or 0)==0,"Exact preparation scans no model geometry or contact buffer")
  check(f.adds==1 and f.nearCalls<=27 and f.copies==1,"bounded low-frequency near query creates one reusable proxy")
+   check(f.listClears==1,"near TargetGrid list uses its public CLR Clear method")
  local proxy=a.target.hull.obstacle
  check(proxy.volumes.Count==1 and proxy.volumes.items[1].sphere and proxy.volumes.items[1].radius==0.001,"Exact dummy native volume supplies Active qualification only")
  f.A.nativeRestore(state)
@@ -196,7 +206,8 @@ return function(Native)
  check(a.target.hull.obstacle==originalObstacle and f.adds==0,"existing capital/structure obstacle remains untouched")
  for _,mode in ipairs({1,2}) do
   f=fixture();f.mode=mode;a=f.actor(2);state=f.A.nativePrepare(f.collision,f.player,f.config,0)
-  check(f.all.Count==1 and a.target.hull.obstacle==nil,"Mixed/Original use scoped native volume list: "..mode)
+   check(f.all.Count==1 and a.target.hull.obstacle==nil,"Mixed/Original use scoped native volume list: "..mode)
+   check(f.listClears==2,"near and collision-volume lists use public CLR Clear methods: "..mode)
   proxy=f.all.items[1];check(proxy.volumes.Count==1 and proxy.volumes.items[1].half.x>1,"native volume uses padded cached hull bounds: "..mode)
   check(f.A.nativeObstacleActor(proxy)==a,"actual proxy PushOut identifies original enemy: "..mode)
   f.A.nativeRestore(state);check(f.all.Count==0 and f.physics==0,"Mixed/Original leave no global obstacle after frame: "..mode)

@@ -84,19 +84,27 @@ function M.new(game)
             and not A.field(actor.target,"phased",false)
     end
     function A.playerAllowed(actor)
-        if not A.alive(actor) or actor.collision==nil or actor.health==nil then return false end
-        if A.field(actor.collision,"off",true) or A.field(actor.health,"Dead",true) then return false end
+        if actor==nil then return false,"玩家飞船尚未就绪。" end
+        if not A.field(actor.object,"isActiveAndEnabled",false) then return false,"玩家飞船当前不可用。" end
+        if not A.field(actor.target,"Alive",false) then return false,"玩家飞船已失效。" end
+        if A.field(actor.target,"phased",false) then return false,"相位状态下无法启动冲撞器。" end
+        if actor.collision==nil or actor.health==nil then return false,"玩家飞船的碰撞或生命状态尚未就绪。" end
+        if A.field(actor.collision,"off",true) then return false,"玩家飞船的碰撞状态当前不可用。" end
+        if A.field(actor.health,"Dead",true) then return false,"玩家飞船已失效。" end
         local cloak=A.field(actor.collision,"cloak")
-        if A.field(cloak,"Phasing",false) then return false end
+        if A.field(cloak,"Phasing",false) then return false,"相位状态下无法启动冲撞器。" end
         local mining=A.field(actor.collision,"mining")
         local state=A.field(mining,"State")
-        if state~=nil and tostring(state)~="Idle" and state~=0 then return false end
+        if state~=nil and tostring(state)~="Idle" and state~=0 then return false,"请先结束采矿操作。" end
         -- All docking animations are left to the original game, including Approach.
         local docking=A.field(actor.collision,"docking")
-        if A.field(docking,"Busy",false) then return false end
-        if A.field(actor.object,"externalControl",false) or A.field(actor.object,"inputLocked",false) then return false end
-        if A.field(level,"Cutscene",false) or A.field(level,"Leaving",false)
-            or A.field(level,"DriveArriving",false) or A.field(level,"WarpHolds",false) then return false end
+        if A.field(docking,"Busy",false) then return false,"请先结束停靠操作。" end
+        if A.field(actor.object,"externalControl",false) or A.field(actor.object,"inputLocked",false) then
+            return false,"当前飞行控制被锁定。"
+        end
+        if A.field(level,"Cutscene",false) then return false,"剧情控制期间无法启动冲撞器。" end
+        if A.field(level,"Leaving",false) or A.field(level,"DriveArriving",false)
+            or A.field(level,"WarpHolds",false) then return false,"飞船正在离场或跃迁。" end
         return true
     end
     function A.npcAllowed(actor)

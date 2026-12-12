@@ -19,7 +19,7 @@ local function dot(a,b) return a.x*b.x+a.y*b.y+a.z*b.z end
 local function len(a) return math.sqrt(dot(a,a)) end
 function M.new(game,A,R,specs)
     specs=specs or M.specs
-    local E={ready=true,state=nil,last="待机",statistics={started=0,hits=0,cancelled=0,errors=0}}
+    local E={ready=true,state=nil,pendingUse=nil,last="待机",statistics={started=0,hits=0,cancelled=0,errors=0}}
     local Vector=game.type("UnityEngine.Vector3")
     local function clr(v) return Vector.__new(v.x,v.y,v.z) end
     local indices,lookedUp={},false
@@ -67,14 +67,27 @@ function M.new(game,A,R,specs)
         local a=actor(target)
         return a and A.npcAllowed(a) and a or false
     end
-    local function playerAllowed(player)
+    local function playerAllowed(player,allowPausedProbe)
         local dt=A.dt and A.dt() or field("UnityEngine.Time","deltaTime",0)
-        return finite(dt) and dt>0 and dt<=0.25
-            and E.ready and R.ready and R.config.enabled and R.active()
-            and A.playerAllowed(player)
-            and not field("GoF2Remake.Flight.Navigation","InputHalted",false)
-            and not field("GoF2Remake.Flight.Navigation","Cruising",false)
-            and not field(player and player.object,"steeringLocked",false)
+        local pausedProbe=allowPausedProbe and finite(dt) and dt==0
+        if not finite(dt) or (dt<=0 and not pausedProbe) or dt>0.25 then
+            return false,"飞行模拟尚未恢复，请稍后再次使用冲撞器。"
+        end
+        if not E.ready or not R.ready then return false,"冲撞器接口尚未就绪。" end
+        if not R.config.enabled then return false,"碰撞作战系统当前已关闭。" end
+        if not R.active() then return false,"冲撞器仅能在单人太空飞行中使用。" end
+        local allowed,reason=A.playerAllowed(player)
+        if not allowed then return false,reason or "当前飞行状态无法启动冲撞器。" end
+        if field("GoF2Remake.Flight.Navigation","InputHalted",false) then
+            return false,"当前导航状态禁止手动操作。"
+        end
+        if field("GoF2Remake.Flight.Navigation","Cruising",false) then
+            return false,"请先结束巡航再启动冲撞器。"
+        end
+        if field(player and player.object,"steeringLocked",false) then
+            return false,"当前舰船操纵已锁定。"
+        end
+        return true
     end
     local function metersPerWorldUnit(player)
         local units=field(player and player.object,"metersPerUnit",0.05)
@@ -122,18 +135,20 @@ function M.new(game,A,R,specs)
         local distance=len(sub(t,p))
         return math.max(0,distance-r),t,r
     end
-    local function check(devices,spec)
+    local function check(devices,spec,allowPausedProbe)
         if E.state then return nil,"冲撞器已经运行；再次按装置键可取消。" end
         if E.pendingRestore then return nil,"冲撞器仍在恢复飞行控制。" end
         local player=A.player()
-        if not playerAllowed(player) then return nil,"当前无法启动冲撞器。" end
+        if not player then return nil,"玩家飞船尚未就绪。" end
         local ship=player.object
         if field(ship,"autopilotTarget")~=nil or field(ship,"DriveMs",0)>0 then
             return nil,"请先结束自动驾驶或其它推进装置。"
         end
         local target=locked(devices)
         local npc=targetAllowed(target)
-        if not npc then return nil,"请先锁定一艘可攻击的敌舰。" end
+        if not npc then return nil,"请先锁定一艘可攻击的敌舰；星门和空间站不能作为冲撞目标。" end
+        local allowed,reason=playerAllowed(player,allowPausedProbe)
+        if not allowed then return nil,reason end
         local p=A.position(player)
         local t=position(target)
         if not p or not t then return nil,"目标位置不可用。" end
@@ -247,14 +262,15 @@ function M.new(game,A,R,specs)
     function E.canFire(original,devices,entry)
         local spec=specOf(entry)
         if not spec then return original(devices,entry) end
-        local ok,start,reason=pcall(check,devices,spec)
-        if not ok then warn(start); notice("冲撞器接口不可用。"); return false end
-        if not start then notice(reason); return false end
-        return true
+        local dt=A.dt and A.dt() or field("UnityEngine.Time","deltaTime",0)
+        local ok,start=pcall(check,devices,spec,finite(dt) and dt==0)
+        if not ok then warn(start); return false end
+        return start~=nil
     end
     function E.fire(original,devices,entry)
         local spec=specOf(entry)
         if not spec then return original(devices,entry) end
+        E.pendingUse=nil
         -- An owned device must never fall back to the unrelated Fusion Hook.
         local leasedTarget
         local ok,err=pcall(function()
@@ -302,15 +318,58 @@ function M.new(game,A,R,specs)
     function E.use(original,devices,slot,longRange)
         local entries=field(devices,"Devices")
         local ok,entry=pcall(game.get,entries,slot)
-        if ok and entry and specOf(entry) and E.state and E.state.ownerId==A.id(devices)
+        local spec=ok and entry and specOf(entry) or nil
+        if spec and E.state and E.state.ownerId==A.id(devices)
             and E.state.entryIndex==field(field(entry,"item"),"index") then
+            E.pendingUse=nil
             E.statistics.cancelled=E.statistics.cancelled+1
             E.stop("冲撞器已取消，进入冷却。")
             return
         end
+        if not spec then return original(devices,slot,longRange) end
+        local dt=A.dt and A.dt() or field("UnityEngine.Time","deltaTime",0)
+        local timeScale=field("UnityEngine.Time","timeScale",1)
+        if finite(dt) and dt==0 and finite(timeScale) and timeScale>0 then
+            E.pendingUse={devices=devices,slot=slot,longRange=longRange,
+                ownerId=A.id(devices),entryIndex=field(field(entry,"item"),"index"),spec=spec}
+            return
+        end
+        if finite(dt) and dt==0 and finite(timeScale) and timeScale<=0 then
+            return original(devices,slot,longRange)
+        end
+        local start,reason=check(devices,spec)
+        if not start then notice(reason); return end
         return original(devices,slot,longRange)
     end
     local function tick(dt)
+        local pending=E.pendingUse
+        if pending then
+            local timeScale=field("UnityEngine.Time","timeScale",1)
+            if finite(timeScale) and timeScale<=0 then
+                E.pendingUse=nil
+            elseif finite(dt) and dt>0 and dt<=0.25 and finite(timeScale) and timeScale>0 then
+                E.pendingUse=nil
+                local entries=field(pending.devices,"Devices")
+                local yes,entry=pcall(game.get,entries,pending.slot)
+                local sameEntry=yes and entry and field(field(entry,"item"),"index")==pending.entryIndex
+                local player=A.player()
+                local activeDevices=player and A.component(player.object,"GoF2Remake.Flight.PlayerDevices") or nil
+                local sameOwner=activeDevices and A.id(activeDevices)==pending.ownerId
+                if E.ready and sameEntry and sameOwner
+                    and not E.state and not E.pendingRestore then
+                    local currentSpec=specOf(entry)
+                    local start,reason
+                    if currentSpec then start,reason=check(pending.devices,currentSpec)
+                    else reason="冲撞器装备已发生变化，请重新选择。" end
+                    if not start then notice(reason)
+                    else
+                        -- Re-enter public Use so the patch receives a fresh native continuation.
+                        local ok,err=pcall(call,pending.devices,"Use",pending.slot,pending.longRange)
+                        if not ok then warn(err); notice("冲撞器启动失败，请查看模组日志。") end
+                    end
+                end
+            end
+        end
         local s=E.state
         if not s then return end
         if not finite(dt) or dt<=0 then return end
@@ -413,6 +472,7 @@ function M.new(game,A,R,specs)
         if not ok then warn(err); E.stop("冲撞器已安全停止：飞行接口异常。") end
     end
     function E.reset()
+        E.pendingUse=nil
         E.stop(nil)
         if E.pendingRestore then
             local ok=pcall(restore,E.pendingRestore)
@@ -423,7 +483,7 @@ function M.new(game,A,R,specs)
         E.reset(); indices={}; lookedUp=false
     end
     function E.status()
-        return {phase=E.state and E.state.phase or "idle",last=E.last,started=E.statistics.started,
+        return {phase=E.state and E.state.phase or E.pendingUse and "pending" or "idle",last=E.last,started=E.statistics.started,
             hits=E.statistics.hits,cancelled=E.statistics.cancelled,errors=E.statistics.errors}
     end
     E.unsubscribe=R.onHit(function(target,_,_,_,targetId)

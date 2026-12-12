@@ -6,7 +6,7 @@ return function(Equipment)
     local function v(x,y,z) return {x=x or 0,y=y or 0,z=z or 0} end
     local function fixture(tier)
         tier=tier or 1
-        local f={fields=0,calls={},nativeOriginal=0,messages={},warnings={},priority=0,clears=0,hookOff=0}
+        local f={fields=0,calls={},nativeOriginal=0,messages={},warnings={},priority=0,clears=0,hookOff=0,timeScale=1}
         local function transform(p)
             local t={position=p or v(),forward=v(1),lossyScale=v(1,1,1)}
             function t:TransformPoint(x) return v(self.position.x+x.x,self.position.y+x.y,self.position.z+x.z) end
@@ -33,6 +33,7 @@ return function(Equipment)
                 if k=="InputHalted" then return f.halted or false end
                 if k=="Cruising" then return f.cruising or false end
                 if k=="PlayerFactor" then return f.factor or 1 end
+                if k=="timeScale" then return f.timeScale end
                 return default
             end
             local value=type(o)=="table" and o[k] or nil
@@ -42,7 +43,10 @@ return function(Equipment)
         function A.player() return f.player end
         function A.dt() return f.dt or 1/60 end
         function A.playerAllowed(p) return p and p.allowed end
-        function A.component(target) return target.npc and target.npc.object end
+        function A.component(target,name)
+            if target==f.ship and name=="GoF2Remake.Flight.PlayerDevices" then return f.devices end
+            return target.npc and target.npc.object
+        end
         function A.npc(object) return object==f.npc.object and f.npc or nil end
         function A.npcAllowed(a) return a and a.allowed end
         function A.nativeNpcVelocity(a) return a.velocity end
@@ -71,6 +75,7 @@ return function(Equipment)
         function game.call(o,m,...)
             f.calls[m]=(f.calls[m] or 0)+1
             if f.callError==m then error("call failure") end
+            if o==f.devices and m=="Use" then return f.e.use(f.original,o,...) end
             if o=="GoF2Remake.Flight.WeaponFx" and m=="Load" then return not f.fxMissing and {Shot={clip=true}} or nil end
             if o=="GoF2Remake.Flight.CombatAudio" and m=="Load" then return f.combatAudio end
             local method=type(o)=="table" and o[m]
@@ -111,6 +116,7 @@ return function(Equipment)
     local valid=true
     for i=1,100 do valid=f.e.canFire(f.original,f.devices,f.entry) and valid end
     check(valid,"repeated native/UI CanFire probes can report a valid device")
+    check(#f.messages==0,"repeated CanFire probes stay silent")
     check(f.priority==0 and f.ship.autopilotTarget==nil and f.ship.DriveMs==0,
         "availability probes never acquire priority or flight ownership")
     f.e.fire(f.original,f.devices,f.entry)
@@ -169,7 +175,13 @@ return function(Equipment)
     f=fixture();f.ship.SpeedMetersPerSecond=901
     check(not f.e.canFire(f.original,f.devices,f.entry),"already faster than device cap asks pilot to slow down")
     check(f.e.state==nil and f.ship.DriveMs==0,"speed rejection has no flight takeover")
-    for _,dt in ipairs({0,0.5,-1,math.huge}) do
+    f=fixture();f.dt=0
+    local resumeFrameReady=true
+    for i=1,100 do resumeFrameReady=f.e.canFire(f.original,f.devices,f.entry) and resumeFrameReady end
+    check(resumeFrameReady,"zero-delta resume-frame CanFire probes can report an otherwise valid device")
+    check(f.priority==0 and f.e.state==nil and #f.messages==0,
+        "zero-delta CanFire probes stay silent and have no activation side effects")
+    for _,dt in ipairs({0.5,-1,math.huge}) do
         f=fixture();f.dt=dt
         check(not f.e.canFire(f.original,f.devices,f.entry),"CanFire rejects invalid native frame time")
         check(f.priority==0 and f.e.state==nil,"frame-time probe has no priority side effects")
@@ -188,6 +200,12 @@ return function(Equipment)
         check(not f.e.canFire(f.original,f.devices,f.entry),"invalid target rejected: "..flag)
         check(f.priority==0 and f.ship.autopilotTarget==nil,"invalid target has no priority or guidance: "..flag)
     end
+    f=fixture();f.target.isShip=false
+    for i=1,10 do check(not f.e.canFire(f.original,f.devices,f.entry),"environment lock rejected during UI probe "..i) end
+    check(#f.messages==0,"repeated unavailable probes do not flood the HUD")
+    f.e.use(f.original,f.devices,0,false)
+    check(f.messages[#f.messages]=="请先锁定一艘可攻击的敌舰；星门和空间站不能作为冲撞目标。",
+        "actual activation explains that a gate cannot be rammed")
     for _,flag in ipairs({"notReady","disabled","menu","cruise","pilot","turret","autopilot","drive"}) do
         f=fixture()
         if flag=="notReady" then f.R.ready=false elseif flag=="disabled" then f.R.config.enabled=false
@@ -227,6 +245,31 @@ return function(Equipment)
     f.e.use(f.original,f.devices,0,false)
     check(f.e.state==nil and f.rules.cooldown and f.ship.DriveMs==0,"second native device press manually cancels")
     check(f.nativeOriginal==0,"manual cancellation is not passed through native unavailable Use")
+    f=fixture();f.dt=0
+    f.e.use(f.original,f.devices,0,false)
+    check(f.nativeOriginal==0 and f.priority==0 and f.e.state==nil,
+        "resume-frame menu activation waits without acquiring priority or calling native Use with a stale zero delta")
+    f.dt=1/60;f.step(1/60)
+    check(f.nativeOriginal==1,"deferred menu activation re-enters the hooked Use once on the first live frame")
+    f.step(1/60)
+    check(f.nativeOriginal==1,"deferred menu activation is consumed after one native Use call")
+    f=fixture();f.dt=0;f.timeScale=0
+    f.e.use(f.original,f.devices,0,false)
+    local pausedCalls=f.nativeOriginal
+    f.dt=1/60;f.timeScale=1;f.step(1/60)
+    check(f.nativeOriginal==pausedCalls,"a genuinely paused Use is not queued for a later frame")
+    f=fixture();f.dt=0
+    f.e.use(f.original,f.devices,0,false)
+    local resetCalls=f.nativeOriginal
+    f.e.reset();f.dt=1/60;f.step(1/60)
+    check(f.nativeOriginal==resetCalls,"reset discards a pending menu activation")
+    f=fixture();f.dt=0
+    f.e.use(f.original,f.devices,0,false)
+    local staleCalls=f.nativeOriginal
+    f.devices.Devices[1]={item={index=777},rules={}}
+    f.devices.Devices[2]=f.entry
+    f.dt=1/60;f.step(1/60)
+    check(f.nativeOriginal==staleCalls,"moving the mounted device out of the requested slot drops deferred activation")
     f=fixture(3);f.factor=4;f.ship.impairment=2;f.target.radius=100;f.begin();f.step(0.25)
     check(f.e.state and f.e.state.phase=="dashing","native device clock drives calibration under time extender")
     check(f.ship.DriveMs*0.25*4*2<=100+1e-6,"effective native movement clock bounds the step")

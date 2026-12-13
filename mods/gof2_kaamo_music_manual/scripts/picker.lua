@@ -7,6 +7,7 @@ local element = game.type(ui .. "VisualElement")
 local label = game.type(ui .. "Label")
 local button = game.type(ui .. "Button")
 local scroll = game.type(ui .. "ScrollView")
+local scroll_mode = game.type(ui .. "ScrollViewMode")
 local field = game.type(ui .. "TextField")
 local scroller = game.type(ui .. "ScrollerVisibility")
 local picking = game.type(ui .. "PickingMode")
@@ -143,7 +144,7 @@ local function open_picker(root, playback, options)
         return node
     end
     local panel = add(overlay, element.__new(), {
-        width = "88%", maxWidth = 720, height = "76%", maxHeight = 680, minHeight = 0,
+        width = "88%", maxWidth = 920, height = "80%", maxHeight = 760, minHeight = 0,
         backgroundColor = "#0b1927", borderTopWidth = 3, borderTopColor = "#ecab53",
         borderBottomWidth = 1, borderBottomColor = "#315469", borderLeftWidth = 1,
         borderLeftColor = "#315469", borderRightWidth = 1, borderRightColor = "#315469",
@@ -168,27 +169,128 @@ local function open_picker(root, playback, options)
         flexDirection = "Row", flexWrap = "Wrap", alignItems = "Center", flexShrink = 0,
         paddingLeft = 15, paddingRight = 15, paddingBottom = 8,
     })
-    local search = add(tools, field.__new(), { flexGrow = 1, minWidth = 180, height = 36, fontSize = 18 })
+    local search = add(tools, field.__new(), { flexGrow = 1, minWidth = 220, height = 38, fontSize = 18 })
     search.name = "kaamo-music-search"
     search.label = music.text("搜索", "Search")
     search.tooltip = music.text("按歌名、文件夹或曲目分组搜索", "Search by title, folder, or group")
-    add(panel, label.__new(music.text(
-        "自定义音乐：退出游戏后，把 OGG、WAV 或 MP3 文件复制到 Mods/gof2_kaamo_music_manual/tracks/，再重新启动游戏。FLAC 暂不受游戏支持。",
-        "Custom music: copy OGG, WAV, or MP3 files into Mods/gof2_kaamo_music_manual/tracks/ while the game is closed, then restart. The game does not support FLAC.")), {
-        fontSize = 14, color = "#83a7bc", whiteSpace = "Normal", flexShrink = 0,
-        marginLeft = 20, marginRight = 20, marginBottom = 8,
-    })
     local page = 1
     local page_size = 50
     local render
     local function tool_button(parent, caption, callback)
         local node = add_control(parent, caption, callback, {
-            height = 36, paddingTop = 0, paddingBottom = 0, paddingLeft = 10, paddingRight = 10,
-            marginLeft = 4, marginTop = 0, marginBottom = 0, fontSize = 16, unityTextAlign = "MiddleCenter",
+            height = 38, paddingTop = 0, paddingBottom = 0, paddingLeft = 12, paddingRight = 12,
+            marginLeft = 6, marginTop = 0, marginBottom = 0, fontSize = 16, unityTextAlign = "MiddleCenter",
         })
         node:AddToClassList("station-button")
         return node
     end
+    local sequential_button
+    local random_button
+    local function update_mode_buttons()
+        local sequential = playback.mode() ~= "random"
+        sequential_button:EnableInClassList("lounge-row--selected", sequential)
+        random_button:EnableInClassList("lounge-row--selected", not sequential)
+        local sequential_focused = options.flight and picker.buttons[focused] == sequential_button
+        local random_focused = options.flight and picker.buttons[focused] == random_button
+        game.style(sequential_button, {
+            backgroundColor = (sequential or sequential_focused) and "#20475e" or "#102536",
+            color = (sequential or sequential_focused) and "#ffffff" or "#c7d7e2",
+        })
+        game.style(random_button, {
+            backgroundColor = (not sequential or random_focused) and "#20475e" or "#102536",
+            color = (not sequential or random_focused) and "#ffffff" or "#c7d7e2",
+        })
+    end
+    sequential_button = tool_button(tools, music.text("1→2 顺序", "1→2 Order"), function()
+        playback.set_mode("sequential")
+        update_mode_buttons()
+    end)
+    sequential_button.name = "kaamo-music-mode-sequential"
+    sequential_button.tooltip = music.text("顺序播放当前分类", "Play this category in order")
+    random_button = tool_button(tools, music.text("↗↘ 随机", "↗↘ Shuffle"), function()
+        playback.set_mode("random")
+        update_mode_buttons()
+    end)
+    random_button.name = "kaamo-music-mode-random"
+    random_button.tooltip = music.text("随机播放当前分类", "Shuffle this category")
+    update_mode_buttons()
+    add(panel, label.__new(music.text(
+        "自定义歌曲：退出游戏后，将 OGG、WAV 或 MP3 放入模组 tracks 文件夹，再重启游戏。FLAC 请先转换。",
+        "Custom songs: copy OGG, WAV, or MP3 files into the mod's tracks folder while the game is closed, then restart. Convert FLAC first.")), {
+        fontSize = 14, color = "#83a7bc", whiteSpace = "Normal", flexShrink = 0,
+        marginLeft = 20, marginRight = 20, marginBottom = 6,
+    })
+    local category_scroll = scroll.__new(scroll_mode.Horizontal)
+    category_scroll.name = "kaamo-music-categories"
+    category_scroll.verticalScrollerVisibility = scroller.Hidden
+    category_scroll.horizontalScrollerVisibility = scroller.Hidden
+    add(panel, category_scroll, {
+        height = 44, minHeight = 44, flexShrink = 0, marginLeft = 15, marginRight = 15,
+        marginBottom = 6, backgroundColor = "#081420",
+    })
+    local category_row = add(category_scroll, element.__new(), {
+        flexDirection = "Row", alignItems = "Center", flexShrink = 0, height = 44,
+    })
+    pcall(function()
+        local drag_scroll = game.type("GoF2Remake.UI.DragScroll")
+        category_scroll:AddManipulator(drag_scroll.__new(category_scroll))
+    end)
+    local category_tabs = {}
+    local category_tab_ids = {}
+    local category_button_indices = {}
+    local selected_category = "all"
+    local categories = { { id = "all", label = music.text("全部", "All") } }
+    local seen_categories = {}
+    for _, track in ipairs(tracks) do
+        if track.category and not seen_categories[track.category] then
+            seen_categories[track.category] = true
+            categories[#categories + 1] = { id = track.category, label = track.category_label }
+        end
+    end
+    local function update_category_tabs()
+        for id, tab in pairs(category_tabs) do
+            local selected = id == selected_category
+            local focused_tab = options.flight and picker.buttons[focused] == tab
+            tab:EnableInClassList("lounge-row--selected", selected)
+            game.style(tab, {
+                backgroundColor = (selected or focused_tab) and "#20475e" or "#102536",
+                color = (selected or focused_tab) and "#ffffff" or "#c7d7e2",
+            })
+            if options.flight then
+                game.style(tab, { borderLeftColor = selected and "#f0aa52" or focused_tab and "#8bcce6" or "#1f4055" })
+            end
+        end
+    end
+    for _, category in ipairs(categories) do
+        local tab = add_control(category_row, category.label, function()
+            if selected_category == category.id then return end
+            selected_category = category.id
+            page = 1
+            update_category_tabs()
+            if render then render(false) end
+            pcall(function() category_scroll:ScrollTo(category_tabs[selected_category]) end)
+        end, {
+            minWidth = math.max(104, #category.label:gsub("[\128-\191]", "") * 15 + 30), height = 36, flexShrink = 0,
+            paddingTop = 0, paddingBottom = 0, paddingLeft = 12, paddingRight = 12,
+            marginLeft = 3, marginRight = 3, fontSize = 16, unityTextAlign = "MiddleCenter",
+        })
+        tab:AddToClassList("station-button")
+        category_tabs[category.id] = tab
+        category_tab_ids[tab] = category.id
+        category_button_indices[tab] = #picker.buttons
+    end
+    local function fit_categories()
+        local last = category_row.childCount > 0 and category_row:ElementAt(category_row.childCount - 1)
+        if not last or last.layout.xMax <= 0 then return end
+        local width = last.layout.xMax + 4
+        game.style(category_row, { minWidth = width })
+        game.style(category_scroll.contentContainer, { minWidth = width })
+        pcall(function() category_scroll:ScrollTo(category_tabs[selected_category]) end)
+    end
+    local row_geometry_ok, row_geometry = pcall(game.uiEvent, category_row, "GeometryChangedEvent", fit_categories)
+    if row_geometry_ok and row_geometry then picker.handles[#picker.handles + 1] = row_geometry end
+    local scroll_geometry_ok, scroll_geometry = pcall(game.uiEvent, category_scroll, "GeometryChangedEvent", fit_categories)
+    if scroll_geometry_ok and scroll_geometry then picker.handles[#picker.handles + 1] = scroll_geometry end
     local list = scroll.__new()
     list.name = "kaamo-music-track-list"
     list.verticalScrollerVisibility = scroller.Auto
@@ -205,13 +307,24 @@ local function open_picker(root, playback, options)
     local page_label = add(footer, label.__new(""), { fontSize = 16, color = "#83a7bc" })
     local next_page = tool_button(footer, music.text("下一页", "Next"), function() page = page + 1; render(true) end)
     local fixed_buttons = #picker.buttons
+    update_category_tabs()
 
     local function sync_focus(index)
+        local previous = picker.buttons[focused]
         if options.flight then
-            if picker.buttons[focused] then game.style(picker.buttons[focused], { backgroundColor = "#102536" }) end
-            game.style(picker.buttons[index], { backgroundColor = "#20475e" })
+            if previous and previous ~= sequential_button and previous ~= random_button and not category_tab_ids[previous] then
+                game.style(previous, { backgroundColor = "#102536" })
+            end
         end
         focused = index
+        update_mode_buttons()
+        update_category_tabs()
+        if options.flight then
+            local current = picker.buttons[index]
+            if current and current ~= sequential_button and current ~= random_button and not category_tab_ids[current] then
+                game.style(current, { backgroundColor = "#20475e" })
+            end
+        end
     end
     render = function(focus_list)
         local restore_row_focus = focused > fixed_buttons and not picker.typing()
@@ -221,6 +334,7 @@ local function open_picker(root, playback, options)
         for _, track in ipairs(tracks) do
             local haystack = (track.label .. " " .. (track.group or "") .. " " .. track.id):lower()
             local match = true
+            if selected_category ~= "all" and track.category ~= selected_category then match = false end
             for _, word in ipairs(words) do
                 if not haystack:find(word, 1, true) then match = false; break end
             end
@@ -286,7 +400,11 @@ local function open_picker(root, playback, options)
         for index, node in ipairs(picker.buttons) do
             if target == node then
                 sync_focus(index)
-                if index > fixed_buttons then list:ScrollTo(node) end
+                if category_tab_ids[node] then
+                    category_scroll:ScrollTo(node)
+                elseif index > fixed_buttons then
+                    list:ScrollTo(node)
+                end
                 break
             end
         end
@@ -315,9 +433,31 @@ local function open_picker(root, playback, options)
             if node.enabledInHierarchy then
                 sync_focus(index)
                 node:Focus()
-                if index > fixed_buttons then list:ScrollTo(node) end
+                if category_tab_ids[node] then
+                    category_scroll:ScrollTo(node)
+                elseif index > fixed_buttons then
+                    list:ScrollTo(node)
+                end
                 break
             end
+        end
+    end
+    picker.categoryStep = function(delta)
+        if not live or delta == 0 then return end
+        local current = picker.buttons[focused]
+        local current_id = category_tab_ids[current] or selected_category
+        local current_index = 1
+        for index, category in ipairs(categories) do
+            if category.id == current_id then current_index = index; break end
+        end
+        local next_index = current_index + (delta > 0 and 1 or -1)
+        local category = categories[next_index]
+        local target = category and category_tabs[category.id]
+        local index = target and category_button_indices[target]
+        if index then
+            sync_focus(index)
+            target:Focus()
+            category_scroll:ScrollTo(target)
         end
     end
     picker.activate = function() if live then picker.controls[picker.buttons[focused]]() end end

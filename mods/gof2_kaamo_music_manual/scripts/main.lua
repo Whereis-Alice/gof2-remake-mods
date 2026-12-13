@@ -156,6 +156,8 @@ local function select_track(state, id, remember)
             return
         end
         state.playing = track
+        state.startedAt = Time.unscaledTime
+        state.endedRequest = nil
         if remember and game.config[state.preference] ~= id then
             game.config[state.preference] = id
             game.saveConfig()
@@ -178,7 +180,10 @@ local function catalog()
     local function collect(group)
         for _, track in ipairs(group) do
             result[#result + 1] = { id = track.id, label = track.caption or label(track),
-                group = track.group and label(track.group), library = track.library }
+                group = track.group and label(track.group),
+                category = track.group and track.group.en or (track == default_track and "Default"),
+                category_label = track.group and label(track.group) or (track == default_track and label(track)),
+                library = track.library }
         end
     end
     collect(tracks)
@@ -194,14 +199,61 @@ local function status(state)
     return playing
 end
 
+local function playback_mode()
+    local mode = game.config.musicPlaybackMode
+    if mode == "random" then return mode end
+    return "sequential"
+end
+
+local function set_playback_mode(mode)
+    if mode ~= "sequential" and mode ~= "random" then return end
+    if playback_mode() == mode then return end
+    game.config.musicPlaybackMode = mode
+    game.saveConfig()
+end
+
+local function next_in_group(track)
+    if not track or not track.group then return nil end
+    local peers = {}
+    for _, candidate in ipairs(tracks) do
+        if candidate.group == track.group then peers[#peers + 1] = candidate end
+    end
+    for _, candidate in ipairs(custom_tracks) do
+        if candidate.group == track.group then peers[#peers + 1] = candidate end
+    end
+    if #peers == 0 then return nil end
+
+    local current_index = 1
+    for index, candidate in ipairs(peers) do
+        if candidate.id == track.id then current_index = index; break end
+    end
+    if playback_mode() == "random" and #peers > 1 then
+        local pick = math.random(#peers - 1)
+        if pick >= current_index then pick = pick + 1 end
+        return peers[pick]
+    end
+    return peers[current_index % #peers + 1]
+end
+
 local function restore(state)
     local saved = game.config[state.preference]
     if type(saved) == "string" and saved ~= default_track.id then select_track(state, saved, false) end
 end
 
-local function new_player(preference, available, apply, station)
+local function new_player(preference, available, apply, station, is_playing, is_paused)
     local state = { preference = preference, available = available, apply = apply, station = station,
         playing = default_track }
+    local function tick()
+        local track = state.playing
+        if state.pending or not track or track == default_track or not track.group
+            or not is_playing or not is_paused or is_paused() then return end
+        if Time.unscaledTime - (state.startedAt or Time.unscaledTime) < 0.5 or is_playing() then return end
+        if state.endedRequest == state.request then return end
+        state.endedRequest = state.request
+        local next_track = next_in_group(track)
+        if next_track then select_track(state, next_track.id, true) end
+    end
+
     return {
         tracks = catalog,
         playing = function() return state.playing.id end,
@@ -209,6 +261,9 @@ local function new_player(preference, available, apply, station)
         select = function(id) select_track(state, id, true) end,
         restore = function() restore(state) end,
         cancel = function() state.request = nil end,
+        mode = playback_mode,
+        set_mode = set_playback_mode,
+        tick = tick,
     }
 end
 
@@ -233,12 +288,14 @@ local function refresh(station)
     }
     state.available = function() return current == state and level() == station and not station.PlayerDeparting end
     state.apply = function(clip)
-        play(source, clip or state.original_clip, clip ~= nil or state.original_loop)
+        play(source, clip or state.original_clip, clip == nil and state.original_loop or false)
         state.applied = clip
         return true
     end
     current = state
-    state.player = new_player(state.preference, state.available, state.apply, station)
+    state.player = new_player(state.preference, state.available, state.apply, station,
+        function() return source.isPlaying end,
+        function() return Time.timeScale == 0 or station.MusicHeld == true end)
     state.player.restore()
     return state
 end
@@ -246,7 +303,8 @@ end
 game.on("lateUpdate", function()
     if Time.unscaledTime < next_check then return end
     next_check = Time.unscaledTime + 0.2
-    refresh(level())
+    local state = refresh(level())
+    if state then state.player.tick() end
 end)
 
 game.on("stop", function()
@@ -280,4 +338,6 @@ KaamoMusic = {
     new_player = new_player,
     reload_custom = reload_custom,
     track_revision = function() return tostring(track_revision) end,
+    mode = playback_mode,
+    set_mode = set_playback_mode,
 }

@@ -125,6 +125,10 @@ game.patch("GoF2Remake.UI.PauseMenu", "Tick", function(original, pause)
         context.view.step(-1)
     elseif (keys and (pressed(keys.downArrowKey) or pressed(keys.sKey))) or pressed(dpad and dpad.down) then
         context.view.step(1)
+    elseif (keys and pressed(keys.leftArrowKey)) or pressed(dpad and dpad.left) then
+        context.view.categoryStep(-1)
+    elseif (keys and pressed(keys.rightArrowKey)) or pressed(dpad and dpad.right) then
+        context.view.categoryStep(1)
     end
     if pressed(enter) or pressed(num_enter) or pressed(south) or pressed(west) then context.view.activate() end
 end)

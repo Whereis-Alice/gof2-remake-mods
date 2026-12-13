@@ -71,14 +71,15 @@ local function apply_track(state, clip)
         source = game.addComponent(state.traffic.gameObject, "UnityEngine.AudioSource")
         if not source then return false end
         source.playOnAwake = false
-        source.loop = true
+        source.loop = false
         source.spatialBlend = 0
         source.ignoreListenerPause = true
         state.source = source
     end
-    if source.clip ~= clip then
+    if source.clip ~= clip or source.loop or (not source.isPlaying and not state.paused) then
         source:Stop()
         source.clip = clip
+        source.loop = false
         source.volume = settings.MusicVolume * space_hooks.SceneMusic
         source:Play()
         state.paused = false
@@ -105,7 +106,9 @@ local function refresh(level)
     local state = { level = level, traffic = traffic, native = source }
     state.player = music.new_player("flightTrack", function()
         return current == state and flight_level() == level and state.traffic == level.Traffic
-    end, function(clip) return apply_track(state, clip) end, level)
+    end, function(clip) return apply_track(state, clip) end, level,
+        function() return state.source and state.source.isPlaying end,
+        function() return not in_control(level) or navigation.MusicPaused or Time.timeScale == 0 end)
     current = state
     state.player.restore()
     return state
@@ -121,6 +124,7 @@ game.on("lateUpdate", function()
     local state = refresh(flight_level())
     if state then
         if state.source then sync_audio(state) end
+        state.player.tick()
     end
 end)
 
@@ -139,6 +143,8 @@ KaamoFlightMusic = {
     end,
     playing = function() return current and current.player.playing() end,
     status = function() return current and current.player.status() or "" end,
+    mode = music.mode,
+    set_mode = music.set_mode,
     select = function(id)
         local level = available_level()
         if not level then return end

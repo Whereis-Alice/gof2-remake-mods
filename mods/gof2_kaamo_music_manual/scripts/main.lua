@@ -181,8 +181,8 @@ local function catalog()
         for _, track in ipairs(group) do
             result[#result + 1] = { id = track.id, label = track.caption or label(track),
                 group = track.group and label(track.group),
-                category = track.group and track.group.en or (track == default_track and "Default"),
-                category_label = track.group and label(track.group) or (track == default_track and label(track)),
+                category = track.group and track.group.en,
+                category_label = track.group and label(track.group),
                 library = track.library }
         end
     end
@@ -201,12 +201,12 @@ end
 
 local function playback_mode()
     local mode = game.config.musicPlaybackMode
-    if mode == "random" then return mode end
+    if mode == "random" or mode == "repeat_one" then return mode end
     return "sequential"
 end
 
 local function set_playback_mode(mode)
-    if mode ~= "sequential" and mode ~= "random" then return end
+    if mode ~= "sequential" and mode ~= "repeat_one" and mode ~= "random" then return end
     if playback_mode() == mode then return end
     game.config.musicPlaybackMode = mode
     game.saveConfig()
@@ -214,6 +214,7 @@ end
 
 local function next_in_group(track)
     if not track or not track.group then return nil end
+    if playback_mode() == "repeat_one" then return track end
     local peers = {}
     for _, candidate in ipairs(tracks) do
         if candidate.group == track.group then peers[#peers + 1] = candidate end

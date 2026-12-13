@@ -185,34 +185,51 @@ local function open_picker(root, playback, options)
         return node
     end
     local sequential_button
+    local repeat_one_button
     local random_button
-    local function update_mode_buttons()
-        local sequential = playback.mode() ~= "random"
-        sequential_button:EnableInClassList("lounge-row--selected", sequential)
-        random_button:EnableInClassList("lounge-row--selected", not sequential)
-        local sequential_focused = options.flight and picker.buttons[focused] == sequential_button
-        local random_focused = options.flight and picker.buttons[focused] == random_button
-        game.style(sequential_button, {
-            backgroundColor = (sequential or sequential_focused) and "#20475e" or "#102536",
-            color = (sequential or sequential_focused) and "#ffffff" or "#c7d7e2",
-        })
-        game.style(random_button, {
-            backgroundColor = (not sequential or random_focused) and "#20475e" or "#102536",
-            color = (not sequential or random_focused) and "#ffffff" or "#c7d7e2",
-        })
+    local mode_buttons = {
+        { mode = "sequential", name = "sequential", tooltip_zh = "顺序播放当前分类", tooltip_en = "Play this category in order" },
+        { mode = "repeat_one", name = "repeat-one", tooltip_zh = "单曲循环当前曲目", tooltip_en = "Repeat the current track" },
+        { mode = "random", name = "random", tooltip_zh = "随机播放当前分类", tooltip_en = "Shuffle this category" },
+    }
+    local mode_nodes = {}
+    local mode_textures = {}
+    for _, descriptor in ipairs(mode_buttons) do
+        local ok, texture = pcall(game.texture, "icons/" .. descriptor.name:gsub("%-", "_") .. ".png")
+        if ok then mode_textures[descriptor.mode] = texture end
     end
-    sequential_button = tool_button(tools, music.text("1→2 顺序", "1→2 Order"), function()
-        playback.set_mode("sequential")
-        update_mode_buttons()
-    end)
-    sequential_button.name = "kaamo-music-mode-sequential"
-    sequential_button.tooltip = music.text("顺序播放当前分类", "Play this category in order")
-    random_button = tool_button(tools, music.text("↗↘ 随机", "↗↘ Shuffle"), function()
-        playback.set_mode("random")
-        update_mode_buttons()
-    end)
-    random_button.name = "kaamo-music-mode-random"
-    random_button.tooltip = music.text("随机播放当前分类", "Shuffle this category")
+    local function update_mode_buttons()
+        local mode = playback.mode()
+        for _, descriptor in ipairs(mode_buttons) do
+            local node = mode_nodes[descriptor.mode]
+            local selected = mode == descriptor.mode
+            local mode_focused = options.flight and picker.buttons[focused] == node
+            node:EnableInClassList("lounge-row--selected", selected)
+            game.style(node, {
+                backgroundColor = (selected or mode_focused) and "#20475e" or "#102536",
+                color = (selected or mode_focused) and "#ffffff" or "#c7d7e2",
+            })
+        end
+    end
+    for _, descriptor in ipairs(mode_buttons) do
+        local mode = descriptor.mode
+        local node = tool_button(tools, "", function()
+            playback.set_mode(mode)
+            update_mode_buttons()
+        end)
+        mode_nodes[mode] = node
+        node.name = "kaamo-music-mode-" .. descriptor.name
+        node.tooltip = music.text(descriptor.tooltip_zh, descriptor.tooltip_en)
+        node.text = ""
+        game.style(node, {
+            width = 40, minWidth = 40, maxWidth = 40, height = 38,
+            paddingLeft = 0, paddingRight = 0,
+            backgroundImage = mode_textures[mode],
+        })
+        if mode == "sequential" then sequential_button = node
+        elseif mode == "repeat_one" then repeat_one_button = node
+        else random_button = node end
+    end
     update_mode_buttons()
     add(panel, label.__new(music.text(
         "自定义歌曲：退出游戏后，将 OGG、WAV 或 MP3 放入模组 tracks 文件夹，再重启游戏。FLAC 请先转换。",
@@ -239,8 +256,11 @@ local function open_picker(root, playback, options)
     local category_tab_ids = {}
     local category_button_indices = {}
     local selected_category = "all"
-    local categories = { { id = "all", label = music.text("全部", "All") } }
-    local seen_categories = {}
+    local categories = {
+        { id = "all", label = music.text("全部", "All") },
+        { id = "Custom Music", label = music.text("自定义音乐", "Custom Music") },
+    }
+    local seen_categories = { ["Custom Music"] = true }
     for _, track in ipairs(tracks) do
         if track.category and not seen_categories[track.category] then
             seen_categories[track.category] = true
@@ -312,7 +332,8 @@ local function open_picker(root, playback, options)
     local function sync_focus(index)
         local previous = picker.buttons[focused]
         if options.flight then
-            if previous and previous ~= sequential_button and previous ~= random_button and not category_tab_ids[previous] then
+            if previous and previous ~= sequential_button and previous ~= repeat_one_button
+                and previous ~= random_button and not category_tab_ids[previous] then
                 game.style(previous, { backgroundColor = "#102536" })
             end
         end
@@ -321,7 +342,8 @@ local function open_picker(root, playback, options)
         update_category_tabs()
         if options.flight then
             local current = picker.buttons[index]
-            if current and current ~= sequential_button and current ~= random_button and not category_tab_ids[current] then
+            if current and current ~= sequential_button and current ~= repeat_one_button
+                and current ~= random_button and not category_tab_ids[current] then
                 game.style(current, { backgroundColor = "#20475e" })
             end
         end

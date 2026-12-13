@@ -69,6 +69,8 @@ return function(Runtime,geometry,balance,mainSource)
  end
  local f=fixture();f.next(true)
  local dp,dn=balance.calculate(100,1,1,1000,1000,f.config)
+ near(dp,500,"default fivefold collision multiplier reaches the equal-hull cap")
+ near(dn,500,"NPC receives the same fivefold baseline under equal conditions")
  check(#f.damage==2,"native hull contact damages both ships")
  near(f.damage[1].amount,dn,"enemy receives current balanced damage");near(f.damage[2].amount,dp,"player receives current balanced damage")
  check(f.damage[1].actor==f.enemy and not f.damage[1].byNpc,"player ram keeps kill attribution")

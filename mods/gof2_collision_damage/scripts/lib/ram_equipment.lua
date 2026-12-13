@@ -1,7 +1,7 @@
 -- Inertial guidance equipment. Native Device UI/cooldown and native flight move.
 -- This module never calls Target.Damage, moves NPCs, or scans the fleet.
 local M={}
-M.guidanceTurnScale=2.5
+M.guidanceTurnScale=5.0
 M.specs={
     {key="gof2_collision_damage:inertial_ram_1",speed=360,maxSpeed=900,range=800,duration=15,charge=0.5,boostFactor=2.8,soundSlot=1},
     {key="gof2_collision_damage:inertial_ram_2",speed=450,maxSpeed=1050,range=1200,duration=20,charge=0.5,boostFactor=3.6,soundSlot=3},
@@ -191,24 +191,10 @@ function M.new(game,A,R,specs)
         if not p or not t then return nil,"目标位置不可用。" end
         local hull=geometry(npc)
         local distance,center=surface(target,npc,hull,p)
-        local probeRadius=field(field(player.collision,"probe"),"radius",3)
-        if not finite(probeRadius) or probeRadius<1 then probeRadius=3 end
         local speed,top=actualSpeed(player)
-        local approach=speed
-        if distance and center then
-            local d=sub(center,p)
-            local length=len(d)
-            local ok,velocity=pcall(A.nativeNpcVelocity,npc)
-            velocity=ok and vec(velocity)
-            if length>1e-6 and velocity then
-                approach=math.max(approach,speed-dot(velocity,mul(d,1/length)))
-            end
-        end
-        -- Calibration leaves ordinary flight and inertia alone. Reserve room
-        -- for that natural motion instead of steering early or braking it.
         local metersPerUnit=metersPerWorldUnit(player)
-        local runup=probeRadius+15+approach*spec.charge/metersPerUnit
-        if not distance or distance<=runup then return nil,"起跑距离不足，请先与目标拉开距离。" end
+        -- Do not demand a minimum run-up: calibration leaves the pilot in
+        -- control, so lateral drift or an approaching target must not block use.
         if distance>spec.range/metersPerUnit then return nil,"锁定敌舰不在冲撞器射程内。" end
         if speed>spec.maxSpeed then return nil,"当前航速过高，请减速后启动冲撞器。" end
         return {player=player,target=target,npc=npc,hull=hull,position=p,targetPosition=center or t,
@@ -451,13 +437,13 @@ function M.new(game,A,R,specs)
         local relativeMeters=mul(relative,metersPerUnit)
         local intercept=interceptTime(relativeMeters,velocity,s.wanted)
             or len(relativeMeters)/math.max(1,s.wanted)
-        -- Aim beyond the mathematical intercept to account for the remake's
-        -- finite autopilot turn rate. Tighten prediction near contact to avoid
-        -- steering past a target that is already crossing the hull.
-        local horizon=math.min(1.2,math.max(0.05,intercept*1.8))
+        -- The stronger native turn response can follow the intercept directly.
+        -- Shorter lead prevents the ship swinging past the target while chasing
+        -- an aim point that moves ahead of the target itself.
+        local horizon=math.min(0.75,math.max(0.03,intercept*0.9))
         local distanceMeters=distance*metersPerUnit
-        if distanceMeters<500 then horizon=math.min(horizon,0.45) end
-        if distanceMeters<150 then horizon=math.min(horizon,0.18) end
+        if distanceMeters<500 then horizon=math.min(horizon,0.3) end
+        if distanceMeters<150 then horizon=math.min(horizon,0.1) end
         s.lastAim=add(t,mul(velocity,horizon/metersPerUnit)); s.aim=clr(s.lastAim)
         if s.elapsed>s.spec.duration then E.stop("冲撞器已停止：追击超时。"); return end
         local accepted=R.priority(s.target,0.6)

@@ -27,6 +27,7 @@ function M.sanitizeConfig(config)
         minSpeed = setting(config, "minSpeed", 10, 5, 50),
         damageDivisor = setting(config, "damageDivisor", 250, 200, 1000),
         exponent = setting(config, "exponent", 1.0, 1, 2),
+        damageMultiplier = setting(config, "damageMultiplier", 5.0, 1, 5),
         maxDamageFraction = setting(config, "maxDamageFraction", 0.5, 0.01, 0.5),
         referenceSize = setting(config, "referenceSize", 20, 5, 100),
         minMass = setting(config, "minMass", 0.5, 0.5, 1),
@@ -46,7 +47,7 @@ end
 
 local function damage(speedLoss, sharedHull, cap, config)
     if sharedHull == 0 or cap == 0 or speedLoss <= 0 then return 0 end
-    local fraction = (speedLoss / config.damageDivisor) ^ config.exponent
+    local fraction = (speedLoss / config.damageDivisor) ^ config.exponent * config.damageMultiplier
     -- Clamp before multiplication: neither extreme mod HP nor a finite but
     -- enormous speed can overflow into an unbounded damage request.
     fraction = math.min(cap / sharedHull, fraction)

@@ -1,6 +1,6 @@
 # GoF2 Re 自定义音乐
 
-独立的自定义音乐模组，版本为 1.2.0。适用于 Windows 版 GoF2 Remake 单人游戏。
+独立的自定义音乐模组，版本为 1.2.1。适用于 Windows 版 GoF2 Remake 单人游戏。
 
 本模组在各空间站的酒吧提供点歌入口，飞行中可从「行动 → 舰载音响」切换音乐。每个空间站分别记住选曲。飞行时选择「默认音乐」会让游戏按当前战斗状态重新选择战斗曲或巡航曲。
 
@@ -8,7 +8,9 @@
 
 ## 安装
 
-把 `GoF2 Re 自定义音乐 1.2.0.zip` 解压到游戏的 `Mods/gof2_kaamo_music_manual/` 文件夹。确认 `mod.json`、`scripts/` 和 `tracks/` 位于同一层。到主菜单的模组浏览器启用「GoF2 Re 自定义音乐」并确认模组脚本。
+把 `GoF2 Re 自定义音乐 1.2.1.zip` 解压到游戏的 `Mods/gof2_kaamo_music_manual/` 文件夹。确认 `mod.json`、`preview.png`、`scripts/` 和 `tracks/` 位于同一层。到主菜单的模组浏览器启用「GoF2 Re 自定义音乐」并确认模组脚本。
+
+`Mods` 文件夹里只能保留一个 `gof2_kaamo_music_manual`：要么使用已解压的文件夹，要么使用 ZIP，不能同时放两份。建议解压后把 ZIP 移到游戏目录之外保存。
 
 如果原版「GoF2 Re 星际点唱机」已安装，请在模组浏览器中关闭它，再启用本模组。
 

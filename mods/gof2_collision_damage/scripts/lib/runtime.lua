@@ -16,6 +16,7 @@ function M.new(A,config,unused,balance)
         nativeContext=nil,path=nil,target=nil,
         statistics={frames=0,contacts=0,hits=0,errors=0,nativeTests=0,bufferReads=0,volumeQueries=0,rams=0,skillTests=0,teleports=0}}
     local player,playerVelocity,active
+    local nativeFallbacks
     local hitListeners={}
     function R.active() return R.ready and A.active(R.config) end
     function R.priority(target,seconds)
@@ -43,6 +44,7 @@ function M.new(A,config,unused,balance)
     function R.reset(full)
         R.generation=R.generation+1; R.pairs={}; R.frame=nil; player=nil; active=false
         R.nativeContext=nil; R.path=nil; R.target=nil
+        nativeFallbacks=nil
         if A.nativeReset then A.nativeReset() end
         if full and A.reset then A.reset() end
     end
@@ -83,7 +85,22 @@ function M.new(A,config,unused,balance)
         end
         local n=mul(normal,-1)
         local speed=math.max(0,dot(sub(pv,nv),n))
-        local dp,dn=balance.calculate(speed,weight(player),weight(a),A.baseHull(player),A.baseHull(a),R.config)
+        local playerHull=A.baseHull(player)
+        local enemyHull=A.baseHull(a)
+        local dp,dn=balance.calculate(speed,weight(player),weight(a),playerHull,enemyHull,R.config)
+        -- Keep the shared baseline and player risk unchanged. The requested
+        -- enemy-side tuning is applied after the baseline cap so a small NPC
+        -- no longer makes every ram appear stuck at ~100 damage. Do not ask
+        -- for more than one full enemy structural baseline in one contact.
+        local enemyMultiplier=R.config.enemyDamageMultiplier
+        if not finite(enemyMultiplier) then enemyMultiplier=2 end
+        dn=dn*math.max(1,math.min(4,enemyMultiplier))
+        if finite(enemyHull) and enemyHull>0 then dn=math.min(enemyHull,dn) end
+        -- Native grace is per player, while pair latching is per enemy. Honor
+        -- it before applying our player-side request as well: a previous
+        -- native fallback or a second ship must not bypass the same grace.
+        local grace=A.field(player.collision,"graceLeft",0)
+        if finite(grace) and grace>0 then dp=0 end
         if dp<1 and dn<1 then return true end
         pair.last=R.clock; R.statistics.hits=R.statistics.hits+1
         -- Native Ram sets grace before Damage too. If a damage callback fails
@@ -91,9 +108,11 @@ function M.new(A,config,unused,balance)
         if A.nativeGrace then A.nativeGrace(player.collision,R.config.graceSeconds) end
         local epoch=R.generation
         local byNpc=math.max(0,-dot(nv,n))>math.max(0,dot(pv,n))+1
-        if dn>=1 then A.damage(a,dn,byNpc,n) end
+        local enemyReport,playerReport
+        if dp<1 then playerReport={shield=0,armor=0,hull=0,total=0} end
+        if dn>=1 then enemyReport=A.damage(a,dn,byNpc,n) end
         if R.generation~=epoch or not A.playerAllowed(player) then return true end
-        if dp>=1 then A.damage(player,dp,true,normal) end
+        if dp>=1 then playerReport=A.damage(player,dp,true,normal) end
         if R.generation~=epoch then return true end
         -- Equipment receives a local notification only after both damage
         -- requests have completed. Clearing its priority lease cannot reset
@@ -102,7 +121,7 @@ function M.new(A,config,unused,balance)
             if R.generation~=epoch then break end
             local subscription=hitListeners[i]
             if subscription.active then
-                local ok,err=pcall(subscription.fn,a.target,speed,dp,dn,a.targetId or A.id(a.target))
+                local ok,err=pcall(subscription.fn,a.target,speed,dp,dn,a.targetId or A.id(a.target),playerReport,enemyReport)
                 if not ok then A.warn("hit-subscriber",err) end
             end
         end
@@ -116,6 +135,7 @@ function M.new(A,config,unused,balance)
         local state=A.nativePrepare(self,player,R.config,R.clock)
         R.statistics.volumeQueries=(A.nativeStatistics and A.nativeStatistics.volumeQueries or 0)-beforeQueries
         local epoch,contacts=R.generation,R.statistics.contacts
+        nativeFallbacks=nil
         R.nativeContext=self; R.path=nil; R.target=nil
         local result=table.pack(pcall(original,self))
         if result[1] and active and R.generation==epoch and R.statistics.contacts==contacts
@@ -133,6 +153,26 @@ function M.new(A,config,unused,balance)
                         A.call(self,"CheckHulls",false)
                         if R.generation==epoch and A.playerAllowed(player) and A.nativeFinishRefine then A.nativeFinishRefine(self,player) end
                     end
+                end
+            end)
+            if not ok then result=table.pack(false,err) end
+        end
+        -- Unknown non-landmark hull Rams might precede a later identified
+        -- hostile Ram in another hull slice. Defer only their native damage
+        -- callback until this synchronous Update completes. If this frame had
+        -- a classified ship contact, the bilateral mod settlement owns the
+        -- player's collision damage. Otherwise replay native calls in order;
+        -- Ram's Velocity getter reads the saved contact velocity only during
+        -- replay, so a synchronous damage/controller callback cannot change
+        -- the native environmental damage by altering flight state later.
+        local fallbacks=nativeFallbacks
+        nativeFallbacks=nil
+        if result[1] and R.generation==epoch and R.statistics.contacts==contacts
+            and A.playerAllowed(player) and fallbacks then
+            local ok,err=pcall(function()
+                for _,fallback in ipairs(fallbacks) do
+                    if R.generation~=epoch or not A.playerAllowed(player) then break end
+                    A.nativeReplayRam(fallback.original,fallback.self,fallback.normal,fallback.velocity)
                 end
             end)
             if not ok then result=table.pack(false,err) end
@@ -177,6 +217,12 @@ function M.new(A,config,unused,balance)
             end
         elseif R.path=="hulls-landmarks" then actor=nil end
         if hit(actor,normal) then return end
+        if R.path=="hulls" then
+            if not nativeFallbacks then nativeFallbacks={} end
+            nativeFallbacks[#nativeFallbacks+1]={original=original,self=self,normal=normal,
+                velocity=A.nativePlayerVelocity(self)}
+            return
+        end
         return original(self,normal)
     end
     function R.tick(dt)

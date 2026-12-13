@@ -23,6 +23,13 @@ return function(Runtime,geometry,balance,mainSource)
   function A.component(t,class) return t==f.enemy.target and class:find("NpcShip",1,true) and f.enemy.object or nil end
   function A.field(o,k,default) local value=type(o)=="table" and o[k] or nil;if value~=nil then return value end;return default end
   function A.nativePlayerVelocity() return f.player.velocity end
+  function A.nativeReplayRam(original,self,normal,velocity)
+   f.replayVelocity=velocity
+   local ok,err=pcall(original,self,normal)
+   f.replayVelocity=nil
+   if not ok then error(err) end
+  end
+  function A.nativeVelocity(original,self) return f.replayVelocity or original(self) end
   function A.nativeNpcVelocity(a) return a.velocity or v() end
   function A.nativeMass(a) return a.mass or 1 end
   function A.baseHull(a) return a.baseHull end
@@ -42,12 +49,15 @@ return function(Runtime,geometry,balance,mainSource)
   function A.call(_,method,arg) if method=="CheckHulls" then f.extraChecks=(f.extraChecks or 0)+1;f.runtime.checkHulls(function(object) f.ram(object) end,f.player.collision,arg) end end
   function A.nativeFinishRefine() f.finishes=(f.finishes or 0)+1 end
   function A.nativeReset() f.proxy=false;f.priority=nil end
-  function A.nativeGrace(_,seconds) f.graceCalls=(f.graceCalls or 0)+1;f.grace=math.max(f.grace or 0,seconds) end
+  function A.nativeGrace(collision,seconds)
+   f.graceCalls=(f.graceCalls or 0)+1;f.grace=math.max(f.grace or 0,seconds)
+   collision.graceLeft=math.max(collision.graceLeft or 0,seconds)
+  end
   function A.damage(a,amount,byNpc,normal)
    f.damage[#f.damage+1]={actor=a,amount=amount,byNpc=byNpc,normal=normal}
    if a.remaining then a.remaining=a.remaining-amount;if a.remaining<=0 then a.alive=false end end
    if f.onDamage then f.onDamage(a) end
-   return true
+   return a.report or true
   end
   function A.reset() f.resets=(f.resets or 0)+1 end
   function A.log(t) f.logs[#f.logs+1]=t end
@@ -59,6 +69,7 @@ return function(Runtime,geometry,balance,mainSource)
    f.frame=f.frame+1
    r.nativeUpdate(function(self)
     f.originals=f.originals+1
+    self.graceLeft=math.max(0,(self.graceLeft or 0)-f.dt)
     for _,landmarks in ipairs({true,false}) do
      r.checkHulls(function(object,l) f.hullOriginals=(f.hullOriginals or 0)+1;if contact and not l then f.ram(object) end end,self,landmarks)
     end
@@ -70,7 +81,8 @@ return function(Runtime,geometry,balance,mainSource)
  local f=fixture();f.next(true)
  local dp,dn=balance.calculate(100,1,1,1000,1000,f.config)
  near(dp,500,"default fivefold collision multiplier reaches the equal-hull cap")
- near(dn,500,"NPC receives the same fivefold baseline under equal conditions")
+ near(dn,500,"NPC physics baseline stays symmetric before the enemy-only combat multiplier")
+ dn=dn*2
  check(#f.damage==2,"native hull contact damages both ships")
  near(f.damage[1].amount,dn,"enemy receives current balanced damage");near(f.damage[2].amount,dp,"player receives current balanced damage")
  check(f.damage[1].actor==f.enemy and not f.damage[1].byNpc,"player ram keeps kill attribution")
@@ -97,9 +109,69 @@ return function(Runtime,geometry,balance,mainSource)
  end,f.player.collision)
  check(f.volumeOriginal==1 and #f.damage==2,"actual native volume identifies enemy")
  check(f.physics==0,"identified volume contact needs no extra Physics test")
- check(f.ramOriginal==1,"consumed volume target never leaks into the next native Ram")
+ check(f.ramOriginal==1,"volume's consumed actor never leaks to an unrelated environment Ram")
  f=fixture();f.runtime.nativeUpdate(function(self) f.runtime.volume(function(_,p) return p end,{},v());f.ram(self) end,f.player.collision)
  check(#f.damage==0 and f.ramOriginal==1,"scenery volume retains native damage")
+ -- First slice fails association, later slice identifies the same actual
+ -- enemy contact. Native damage must not land before the mod's player loss.
+ for _,order in ipairs({"unmatched-first","matched-first"}) do
+  f=fixture();local nativeLoss=0
+  f.runtime.nativeUpdate(function(self)
+   f.runtime.checkHulls(function(object)
+    for i=1,2 do
+     f.match=(order=="unmatched-first" and i==2) or (order=="matched-first" and i==1)
+     f.runtime.ram(function()
+      if (f.grace or 0)<=0 then nativeLoss=nativeLoss+700;f.grace=0.5 end
+     end,object,v(-1))
+    end
+   end,self,false)
+  end,f.player.collision)
+  check(nativeLoss==0 and #f.damage==2,"unclassified and classified contacts cannot double player damage: "..order)
+  near(f.damage[1].amount,1000,"enemy-only multiplier is applied after the common cap: "..order)
+  near(f.damage[2].amount,500,"player damage stays at the shared baseline: "..order)
+ end
+ f=fixture();local nativeOrder={}
+ f.match=false
+ f.runtime.nativeUpdate(function(self)
+  f.runtime.checkHulls(function(object)
+   for _,normal in ipairs({v(1),v(-1)}) do
+    f.runtime.ram(function(_,n)
+     nativeOrder[#nativeOrder+1]=n.x
+     near(f.replayVelocity.x,100,"environment replay retains the original contact velocity")
+    end,object,normal)
+    check(#nativeOrder==0,"unidentified hull damage waits until classification finishes")
+   end
+   f.player.velocity=v(500)
+  end,self,false)
+ end,f.player.collision)
+ check(#nativeOrder==2 and nativeOrder[1]==1 and nativeOrder[2]==-1,"environment-only native fallbacks preserve order and normals")
+ f=fixture();f.enemy.baseHull=200;f.next(true)
+ near(f.damage[1].amount,200,"200-hull enemy no longer gets stuck at the old 100-point cap")
+ near(f.damage[2].amount,100,"enemy bonus does not double the player's collision damage")
+ f=fixture();f.player.collision.graceLeft=0.3;f.next(true)
+ check(#f.damage==1 and f.damage[1].actor==f.enemy,"recent native collision grace blocks extra mod player damage while enemy still takes its hit")
+ f=fixture();f.runtime.nativeUpdate(function(self)
+  f.runtime.checkHulls(function(object)
+   f.ram(object)
+   f.enemy.id=3
+   f.ram(object)
+  end,self,false)
+ end,f.player.collision)
+ check(#f.damage==3 and f.damage[1].actor==f.enemy and f.damage[2].actor==f.player and f.damage[3].actor==f.enemy,
+  "two distinct enemy pairs cannot charge the player twice inside native collision grace")
+ f=fixture();local nativeLoss=0
+ f.runtime.nativeUpdate(function(self)
+  f.runtime.ram(function(collision)
+   nativeLoss=nativeLoss+700;collision.graceLeft=0.5
+  end,self,v(-1))
+  f.runtime.checkHulls(function(object) f.ram(object) end,self,false)
+ end,f.player.collision)
+ check(nativeLoss==700 and #f.damage==1 and f.damage[1].actor==f.enemy,"an earlier environment collision protects the player from a second mod request in that frame")
+ f=fixture();f.player.report={total=20,shield=5,armor=10,hull=5};f.enemy.report={total=100,shield=0,armor=0,hull=100}
+ local playerReport,enemyReport
+ f.runtime.onHit(function(_,_,_,_,_,p,e) playerReport,enemyReport=p,e end)
+ f.next(true)
+ check(playerReport==f.player.report and enemyReport==f.enemy.report,"runtime forwards measured losses after both native damage calls")
  f=fixture();f.player.velocity=v(10000);f.next(true)
  check(#f.damage==0 and f.runtime.statistics.teleports==1 and f.restores==1,"extreme velocity filters damage and restores state")
  f=fixture();f.onDamage=function() f.runtime.reset(true) end;f.next(true)
@@ -222,6 +294,8 @@ return function(Runtime,geometry,balance,mainSource)
    "device ordering targets the native Attach signature")
   check(hooks["GoF2Remake.Flight.FlightModel.get_TurnScale"]~=nil,
    "temporary guidance turn boost patches the native flight turn scale")
+  check(hooks["GoF2Remake.Flight.PlayerCollision.Velocity"]==nil,
+   "velocity replay adds no persistent getter patch on ordinary empty frames")
   local attached={}
   local result=hooks["GoF2Remake.Flight.PlayerDevices.Attach"](function() return attached end)
   check(result==attached and f.promotedDevices==attached,"native attach promotes entries after construction")

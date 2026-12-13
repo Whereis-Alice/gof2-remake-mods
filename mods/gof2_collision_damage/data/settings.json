@@ -4,6 +4,7 @@
   "damageDivisor": 250,
   "exponent": 1.0,
   "damageMultiplier": 5.0,
+  "enemyDamageMultiplier": 2.0,
   "maxDamageFraction": 0.5,
   "referenceSize": 20,
   "minMass": 0.5,

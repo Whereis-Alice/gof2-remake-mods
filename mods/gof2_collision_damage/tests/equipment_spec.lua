@@ -174,10 +174,14 @@ return function(Equipment)
     near(f.model.FreeVelocity.x,2,"only the native owned drive vector returns to old free velocity")
     check(f.rules.cooldown and f.rules.cancelled==1,"actual hit starts native device cooldown")
     check(f.cleared==f.target,"only the target priority is released")
-    check(f.messages[#f.messages]=="冲撞命中：法线接近 280 m/s；基础伤害 敌舰 100／玩家 50，护盾和装甲先吸收。",
-        "ram hit reports both unchanged collision damage requests")
+    check(f.messages[#f.messages]=="冲撞命中 280 m/s；敌舰提交 100，实损未读取；玩家提交 50，实损未读取。",
+        "ram hit does not pretend raw requests are measured health losses")
     near(f.e.turnScale(function(model) return model.TurnScale end,f.model),0.15,
         "native turn scale is restored as soon as the ram ends")
+    f=fixture();f.begin();f.charge()
+    f.listener(f.target,280,50,200,2,{total=50,shield=30,armor=10,hull=10},{total=120,shield=0,armor=20,hull=100})
+    check(f.messages[#f.messages]=="冲撞命中 280 m/s；敌舰提交 200，实损 120（盾0／甲20／船体100）；玩家提交 50，实损 50（盾30／甲10／船体10）。",
+        "ram notice separates actual native pool losses from submitted damage for both sides")
     f=fixture();f.devices.sfx={}
     function f.devices.sfx:PlayOneShot(clip,gain) f.soundGain=gain;f.soundClip=clip end
     f.begin()

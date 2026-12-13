@@ -144,12 +144,17 @@ return function(Native)
   function A.call(o,m,...) local ok,a,b,c=pcall(invoke,o,m,...);if ok then return a,b,c end;return nil end
   local game={call=invoke}
   function game.patch(class,method,fn)
-   check(class=="GoF2Remake.Flight.PlayerCollision" and method=="SweepHulls","only a skill-owned native sweep recorder is added")
-   f.patchInstalls=(f.patchInstalls or 0)+1;f.patchFns=f.patchFns or {};f.nextId=f.nextId+1;f.patchFns[f.nextId]=fn;return f.nextId
+   check(class=="GoF2Remake.Flight.PlayerCollision" and (method=="SweepHulls" or method=="Velocity"),"only skill sweep and scoped Ram replay patches are added")
+   if method=="SweepHulls" then f.patchInstalls=(f.patchInstalls or 0)+1
+   else f.velocityPatchInstalls=(f.velocityPatchInstalls or 0)+1 end
+   f.patchFns=f.patchFns or {};f.nextId=f.nextId+1;f.patchFns[f.nextId]={method=method,fn=fn};return f.nextId
   end
   function game.off(handle)
    if f.failOff then f.failOff=false;error("injected patch off failure") end
-   f.patchRemoves=(f.patchRemoves or 0)+1;f.patchFns[handle]=nil;return true
+   local patch=f.patchFns[handle]
+   if patch and patch.method=="SweepHulls" then f.patchRemoves=(f.patchRemoves or 0)+1
+   elseif patch and patch.method=="Velocity" then f.velocityPatchRemoves=(f.velocityPatchRemoves or 0)+1 end
+   f.patchFns[handle]=nil;return true
   end
   function game.type(name)
    if name=="UnityEngine.Vector3" then return {__new=v} end
@@ -299,6 +304,20 @@ return function(Native)
  check(f.calls.OverlapBoxAll==nil and f.calls.SphereCastAll==nil and f.calls.BoxCastAll==nil,"native helper never runs unbounded Physics All queries")
  f=fixture();f.A.nativeGrace(f.collision,0.5);check(f.collision.graceLeft==0.5,"actual damage synchronizes native grace")
  f.collision.graceLeft=1;f.A.nativeGrace(f.collision,0.5);check(f.collision.graceLeft==1,"native grace synchronization never shortens longer protection")
+ local savedVelocity=v(120,30,-15)
+ local function velocityOriginal() return v(500) end
+ check(f.A.nativeVelocity(velocityOriginal,f.collision).x==500,"normal native velocity reads pass through unchanged")
+ f.A.nativeReplayRam(function(collision)
+  local velocity=f.A.nativeVelocity(velocityOriginal,collision)
+  check(velocity.x==120 and velocity.y==30 and velocity.z==-15,"replayed Ram uses the captured contact velocity")
+  local other=f.A.nativeVelocity(velocityOriginal,{})
+  check(other.x==500,"replay velocity never overrides another collision controller")
+ end,f.collision,v(-1),savedVelocity)
+ check(f.A.nativeVelocity(velocityOriginal,f.collision).x==500,"replay velocity is cleared after native Ram")
+ local replayOk=pcall(f.A.nativeReplayRam,function() error("replay damage failure") end,f.collision,v(-1),savedVelocity)
+ check(not replayOk and f.A.nativeVelocity(velocityOriginal,f.collision).x==500,"replay exception restores native velocity ownership")
+ check(f.velocityPatchInstalls==2 and f.velocityPatchRemoves==2,
+  "Velocity patch exists only around each ambiguous Ram replay and is removed on success or exception")
  for _,mode in ipairs({1,2}) do
   f=fixture();f.mode=mode;a=f.actor(2,20)
   state=f.A.nativePrepare(f.collision,f.player,f.config,0);f.A.nativeRestore(state)
@@ -396,7 +415,7 @@ return function(Native)
   if sphere then x.shape.size=nil;x.shape.radius=3 end
   x.A.nativePriority(enemy.target,0,1);x.player.position=v(40);x.player.transform.position=x.player.position
   local owned=x.A.nativePrepare(x.collision,x.player,x.config,0)
-  local recorder;for _,fn in pairs(x.patchFns) do recorder=fn end
+  local recorder;for _,patch in pairs(x.patchFns) do if patch.method=="SweepHulls" then recorder=patch.fn end end
   local originals=0
   recorder(function() originals=originals+1;x.player.position=v(sphere and 27 or 20);x.player.transform.position=x.player.position end,x.collision)
   check(originals==1 and x.A.nativeRefinePending(),"only actual native sweep stop records a skill refinement")
@@ -450,7 +469,7 @@ return function(Native)
  check(not refined and tested==2 and f.places==nil,"unconfirmed sphere tangent never becomes fake collision damage")
  f.A.nativeRestore(state);f.A.nativeReset()
  f=fixture();a=f.actor(2);f.A.nativePriority(a.target,0,1);state=f.A.nativePrepare(f.collision,f.player,f.config,0)
- local recorder;for _,fn in pairs(f.patchFns) do recorder=fn end
+ local recorder;for _,patch in pairs(f.patchFns) do if patch.method=="SweepHulls" then recorder=patch.fn end end
  local originalCalls=0;local ok=pcall(recorder,function() originalCalls=originalCalls+1;error("native sweep failure") end,f.collision)
  check(not ok and originalCalls==1 and not f.A.nativeRefinePending(),"throwing native sweep is never rerun or recorded")
  f.A.nativeRestore(state);f.A.nativeReset();check(f.patchRemoves==1,"exception cleanup restores temporary sweep recorder")

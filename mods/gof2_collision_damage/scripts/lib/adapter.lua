@@ -296,17 +296,48 @@ function M.new(game)
         game.setField(a.transform,"position",vector)
     end
     function A.sync() A.call("UnityEngine.Physics","SyncTransforms") end
+    -- Target.Damage receives a request amount, while the game applies it
+    -- through shield -> armor -> hull pools (and may apply resistances,
+    -- vulnerability or a damage filter).  Capture the synchronous pool
+    -- delta so collision notices can distinguish requested from actual loss.
+    local function poolSnapshot(target)
+        if target==nil then return nil end
+        local hp=A.field(target,"hitpoints")
+        if hp~=nil then
+            local shield=A.field(hp,"shield")
+            local armor=A.field(hp,"armor")
+            local hull=A.field(hp,"hull")
+            if finite(shield) and finite(armor) and finite(hull) then
+                return {shield=shield,armor=armor,hull=hull}
+            end
+        end
+        return nil
+    end
+    local function poolDelta(before,after)
+        if not before or not after then return true end
+        local result={shield=math.max(0,before.shield-after.shield),
+            armor=math.max(0,before.armor-after.armor),hull=math.max(0,before.hull-after.hull)}
+        result.total=result.shield+result.armor+result.hull
+        return result
+    end
     function A.damage(a,amount,byNpc,normal)
-        if amount<1 or not A.alive(a) then return true end
+        local target=a and a.target
+        if amount<1 or not A.alive(a) then
+            return true
+        end
+        -- Weak spots or shields can forward the request to another Target.
+        -- The local pool delta would then describe the wrong ship.
+        local forwarded=A.field(target,"forwardTo")~=nil
+        local before=not forwarded and poolSnapshot(target) or nil
         local name=byNpc and "lastNpcWeapon" or "lastPlayerWeapon"
-        local previous=A.field(a.target,name,-1)
+        local previous=A.field(target,name,-1)
         local vector=game.type("UnityEngine.Vector3").__new(normal.x,normal.y,normal.z)
         -- Keep a previous weapon's damageTaken multiplier out of a physical collision.
-        game.setField(a.target,name,-1)
-        local ok,err=pcall(game.call,a.target,"Damage",amount,byNpc,vector)
-        pcall(game.setField,a.target,name,previous)
+        game.setField(target,name,-1)
+        local ok,err=pcall(game.call,target,"Damage",amount,byNpc,vector)
+        pcall(game.setField,target,name,previous)
         if not ok then A.warn("damage",err); error(err) end
-        return ok
+        return poolDelta(before,poolSnapshot(target))
     end
     function A.pushFeedback(a)
         if a.kind=="player" then A.call(a.collision,"Hit") end

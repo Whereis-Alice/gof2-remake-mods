@@ -22,6 +22,12 @@ function M.attach(A,game)
     local nearList,nearFailed,nextRefresh=nil,false,-math.huge
     local activeState,boundsBuilt=nil,0
     local priority,volumeHistory=nil,{}
+    local replayCollision,replayVelocity,replayHandle
+    local function removeReplayPatch()
+        if not replayHandle then return end
+        local ok,err=pcall(game.off,replayHandle)
+        if ok then replayHandle=nil else A.warn("ram-replay-off",err) end
+    end
     local sweepHandle
     A.nativeStatistics={refreshes=0,candidates=0,bufferReads=0,tests=0,prepared=0,
         volumeQueries=0,sweptContacts=0,priorityReady=false,skillSweepStops=0,
@@ -89,6 +95,27 @@ function M.attach(A,game)
     end
     function A.nativePlayerVelocity(collision)
         return vec(A.call(collision,"Velocity")) or {x=0,y=0,z=0}
+    end
+    function A.nativeVelocity(original,collision)
+        if replayCollision==collision and replayVelocity then return clr(replayVelocity) end
+        return original(collision)
+    end
+    function A.nativeReplayRam(original,collision,normal,velocity)
+        -- Only an actual ambiguous hull Ram installs this temporary getter
+        -- patch. Ordinary empty frames retain their previous bridge frequency.
+        if not replayHandle then
+            replayHandle=game.patch("GoF2Remake.Flight.PlayerCollision","Velocity",function(native,self)
+                return A.nativeVelocity(native,self)
+            end)
+            if replayHandle==nil then error("原生碰撞速度回放接口不可用") end
+        end
+        local previousCollision,previousVelocity=replayCollision,replayVelocity
+        replayCollision,replayVelocity=collision,velocity
+        local result=table.pack(pcall(original,collision,normal))
+        replayCollision,replayVelocity=previousCollision,previousVelocity
+        if previousCollision==nil then removeReplayPatch() end
+        if not result[1] then error(result[2]) end
+        return table.unpack(result,2,result.n)
     end
     function A.nativeGrace(collision,seconds)
         local old=A.field(collision,"graceLeft",0)
@@ -668,6 +695,8 @@ function M.attach(A,game)
         return nil,tested
     end
     function A.nativeReset()
+        replayCollision,replayVelocity=nil,nil
+        removeReplayPatch()
         if activeState then pcall(A.nativeRestore,activeState) end
         removeSweepPatch()
         for id,p in pairs(proxies) do forgetProxy(id,p) end

@@ -521,13 +521,22 @@ function M.new(game,A,R,specs)
         return {phase=E.state and E.state.phase or E.pendingUse and "pending" or "idle",last=E.last,started=E.statistics.started,
             hits=E.statistics.hits,cancelled=E.statistics.cancelled,errors=E.statistics.errors}
     end
-    E.unsubscribe=R.onHit(function(target,speed,playerDamage,enemyDamage,targetId)
+    local function lossText(report)
+        if type(report)~="table" then return "实损未读取" end
+        for _,key in ipairs({"total","shield","armor","hull"}) do
+            if not finite(report[key]) or report[key]<0 then return "实损未读取" end
+        end
+        return string.format("实损 %.0f（盾%.0f／甲%.0f／船体%.0f）",
+            report.total,report.shield,report.armor,report.hull)
+    end
+    E.unsubscribe=R.onHit(function(target,speed,playerDamage,enemyDamage,targetId,playerReport,enemyReport)
         local s=E.state
         if s and (targetId or A.id(target))==s.targetId then
             if s.phase=="dashing" then
                 E.statistics.hits=E.statistics.hits+1
-                E.stop(string.format("冲撞命中：法线接近 %.0f m/s；基础伤害 敌舰 %d／玩家 %d，护盾和装甲先吸收。",
-                    speed or 0,math.max(0,math.floor(enemyDamage or 0)),math.max(0,math.floor(playerDamage or 0))))
+                E.stop(string.format("冲撞命中 %.0f m/s；敌舰提交 %.0f，%s；玩家提交 %.0f，%s。",
+                    speed or 0,math.max(0,enemyDamage or 0),lossText(enemyReport),
+                    math.max(0,playerDamage or 0),lossText(playerReport)))
             else E.stop("校准时已发生接触，冲撞器进入冷却。") end
         end
     end)

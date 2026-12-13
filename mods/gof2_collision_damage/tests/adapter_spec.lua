@@ -76,13 +76,19 @@ end
 local function target(hull)
     local t={Alive=true,phased=false,invulnerable=false,isShip=true,hostileToPlayer=true,
         playerProof=false,radius=20,maxHp=hull,lastPlayerWeapon=27,lastNpcWeapon=31,
-        hitpoints={maxHull=hull,hull=100,maxArmor=600,maxShield=900}}
+        hitpoints={maxHull=hull,hull=100,armor=600,shield=900,maxArmor=600,maxShield=900}}
     function t:Damage(amount,byNpc,normal)
         damage[#damage+1]={target=self,amount=amount,byNpc=byNpc,normal=normal,
             playerWeapon=self.lastPlayerWeapon,npcWeapon=self.lastNpcWeapon}
         if self.fail then error("synthetic damage failure") end
         if self.invulnerable or self.phased then return end
         self.received=(self.received or 0)+amount
+        local hp=self.hitpoints
+        local applied=amount*(self.damageScale or 1)
+        local shield=math.min(hp.shield,applied);hp.shield=hp.shield-shield
+        local remaining=applied-shield
+        local armor=math.min(hp.armor,remaining);hp.armor=hp.armor-armor
+        hp.hull=math.max(0,hp.hull-(remaining-armor))
         if self.onDamage then self.onDamage(self) end
     end
     return t
@@ -175,6 +181,24 @@ check(A.damage(a1,25,false,v(1,0,0)),"player-owned physical hit")
 local hit=damage[#damage]
 check(hit.playerWeapon==-1 and t1.lastPlayerWeapon==27,"weapon coefficient isolated and restored")
 check(hit.target==t1 and hit.amount==25 and not hit.byNpc and hit.normal.x==1,"damage metadata and vector preserved")
+local details=A.damage(a1,40,false,v(1,0,0))
+check(type(details)=="table","damage reports a synchronous pool delta")
+check(details.shield==40 and details.armor==0 and details.hull==0 and details.total==40,
+    "damage report separates shield loss from armor and hull")
+local beforeReceived=t1.received
+t1.invulnerable=true
+details=A.damage(a1,40,false,v(1,0,0))
+check(details.total==0 and details.shield==0 and details.armor==0 and details.hull==0 and t1.received==beforeReceived,
+    "damage report shows an invulnerable target took no pool loss")
+t1.invulnerable=false
+t1.hitpoints.shield=10;t1.hitpoints.armor=20;t1.hitpoints.hull=100
+details=A.damage(a1,50,false,v(1,0,0))
+check(details.shield==10 and details.armor==20 and details.hull==20 and details.total==50,
+    "actual collision report follows native shield then armor then hull overflow")
+t1.hitpoints.shield=100;t1.damageScale=0.5
+details=A.damage(a1,40,false,v(1,0,0))
+check(details.shield==20 and details.total==20,"native target modifiers change actual loss without changing the request")
+t1.damageScale=nil
 check(A.damage(a1,30,true,v(-1,0,0)),"NPC-owned physical hit")
 hit=damage[#damage]
 check(hit.npcWeapon==-1 and hit.playerWeapon==27 and t1.lastNpcWeapon==31,"NPC metadata restored independently")
@@ -184,9 +208,25 @@ local previous=#damage; t1.phased=true
 check(A.damage(a1,20,false,v(1,0,0)) and #damage==previous,"phased target not damaged"); t1.phased=false
 t1.invulnerable=true; local received=t1.received
 check(A.damage(a1,20,false,v(1,0,0)) and t1.received==received,"authoritative invulnerability respected"); t1.invulnerable=false
+t1.hitpoints.shield=0;t1.hitpoints.armor=0;t1.hitpoints.hull=10
 t1.onDamage=function(t) t.Alive=false end
-check(A.damage(a1,20,false,v(1,0,0)) and t1.lastPlayerWeapon==27,"source restored after synchronous death")
+details=A.damage(a1,20,false,v(1,0,0))
+check(details.total==10 and details.hull==10 and details.shield==0 and details.armor==0,
+    "synchronous death reports remaining pool loss rather than overkill request")
+check(t1.lastPlayerWeapon==27,"source restored after synchronous death")
 check(not A.alive(a1),"dead actor excluded")
+local savedHp=t2.hitpoints
+t2.onDamage=function(t) t.hitpoints=nil end
+check(A.damage(a2,20,false,v(1,0,0))==true,"unreadable post-damage pools do not invent actual loss")
+t2.hitpoints=savedHp;t2.onDamage=nil
+local originalDamage=t2.Damage;t2.Damage=function() end;t2.hitpoints={shield=100,armor=0,hull="invalid"}
+check(A.damage(a2,20,false,v(1,0,0))==true,"incomplete or invalid pool values are not reported as known loss")
+t2.hitpoints=savedHp;t2.Damage=originalDamage
+t2.forwardTo={};t2.hitpoints.shield=100
+local forwardedBefore=t2.received
+check(A.damage(a2,20,false,v(1,0,0))==true and t2.received==forwardedBefore+20,
+    "forwarded targets still receive native damage but do not report the local pool as the recipient loss")
+t2.forwardTo=nil
 check(A.obstacleTarget({gameObject=npc1})==t1,"native obstacle maps to Target")
 A.place(pa,v(3,4,5)); check(player.transform.position.x==3 and player.transform.position.z==5,"position writes CLR vector")
 A.sync(); check(counters.sync==1,"physics synchronization")

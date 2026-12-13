@@ -2,7 +2,6 @@ local music = KaamoMusic
 local ui = "UnityEngine.UIElements."
 local station_menu = "GoF2Remake.UI.StationMenu"
 local lounge_panel = "GoF2Remake.UI.LoungePanel"
-local club = game.type("GoF2Remake.Data.KaamoClub")
 local settings = game.type("GoF2Remake.Data.Settings")
 local element = game.type(ui .. "VisualElement")
 local label = game.type(ui .. "Label")
@@ -174,8 +173,8 @@ local function open_picker(root, playback, options)
     search.label = music.text("搜索", "Search")
     search.tooltip = music.text("按歌名、文件夹或曲目分组搜索", "Search by title, folder, or group")
     add(panel, label.__new(music.text(
-        "自定义歌曲：退出游戏后，把 .ogg、.mp3 或 .wav 文件复制到 Mods/gof2_kaamo_music_manual/tracks/，再重新启动游戏。",
-        "Custom songs: exit the game, copy .ogg, .mp3, or .wav files into Mods/gof2_kaamo_music_manual/tracks/, then restart the game.")), {
+        "自定义音乐：退出游戏后，把 OGG、WAV 或 MP3 文件复制到 Mods/gof2_kaamo_music_manual/tracks/，再重新启动游戏。FLAC 暂不受游戏支持。",
+        "Custom music: copy OGG, WAV, or MP3 files into Mods/gof2_kaamo_music_manual/tracks/ while the game is closed, then restart. The game does not support FLAC.")), {
         fontSize = 14, color = "#83a7bc", whiteSpace = "Normal", flexShrink = 0,
         marginLeft = 20, marginRight = 20, marginBottom = 8,
     })
@@ -192,7 +191,6 @@ local function open_picker(root, playback, options)
     end
     local list = scroll.__new()
     list.name = "kaamo-music-track-list"
-    list:AddToClassList("gof-no-scroll-bar")
     list.verticalScrollerVisibility = scroller.Auto
     list.horizontalScrollerVisibility = scroller.Hidden
     add(panel, list, {
@@ -343,7 +341,7 @@ end
 
 local function update(menu)
     local level = menu.level
-    if not level or not level.Station or level.Station.index ~= club.Station or game.multiplayer() ~= "none" then
+    if not level or not level.Station or not level.musicSource or game.multiplayer() ~= "none" then
         if active and active.menu == menu then remove() end
         return
     end

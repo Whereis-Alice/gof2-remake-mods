@@ -1,4 +1,3 @@
-local club = game.type("GoF2Remake.Data.KaamoClub")
 local settings = game.type("GoF2Remake.Data.Settings")
 local audio_index = game.type("GoF2Remake.Modding.GameAudioIndex")
 
@@ -108,7 +107,7 @@ end
 local function level()
     if game.multiplayer() ~= "none" then return nil end
     local station = game.station()
-    if station and station.Station and station.Station.index == club.Station then return station end
+    if station and station.Station and station.musicSource then return station end
 end
 
 local function play(source, clip, loop)
@@ -228,7 +227,8 @@ local function refresh(station)
         original_clip = source.clip,
         original_loop = source.loop,
         original_mute = source.mute,
-        preference = "track",
+        preference = station.Station.index == game.type("GoF2Remake.Data.KaamoClub").Station
+            and "stationTrack" or ("stationTrack_" .. tostring(station.Station.index)),
         playing = default_track,
     }
     state.available = function() return current == state and level() == station and not station.PlayerDeparting end
@@ -238,7 +238,7 @@ local function refresh(station)
         return true
     end
     current = state
-    state.player = new_player("stationTrack", state.available, state.apply, station)
+    state.player = new_player(state.preference, state.available, state.apply, station)
     state.player.restore()
     return state
 end

@@ -60,6 +60,9 @@ end
 
 local function apply_track(state, clip)
     if not clip then
+        -- Ask Traffic.UpdateMusic to resolve the current calm / combat category again.
+        pcall(game.setField, state.traffic, "musicCategory", -1)
+        pcall(game.setField, state.traffic, "pendingCategory", -1)
         release_audio(state)
         return true
     end

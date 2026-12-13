@@ -2,7 +2,7 @@
   "enabled": true,
   "minSpeed": 10,
   "damageDivisor": 250,
-  "exponent": 1.5,
+  "exponent": 1.0,
   "maxDamageFraction": 0.5,
   "referenceSize": 20,
   "minMass": 0.5,

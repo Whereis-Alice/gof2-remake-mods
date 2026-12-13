@@ -1,4 +1,4 @@
--- GoF2 Re 冲撞作战系统 1.1.7. Lua 5.2 / MoonSharp, single player.
+-- GoF2 Re 冲撞作战系统 1.1.8. Lua 5.2 / MoonSharp, single player.
 local adapter=require("lib.native").attach(require("lib.adapter").new(game),game)
 local balance=require("lib.balance")
 local defaults=game.readJson("data/settings.json") or {}
@@ -152,8 +152,8 @@ game.addCommand("gof2collision",function(args)
     local n=adapter.nativeStatistics or {}
     local e=equipment.status()
     local equipmentPhase=e.phase=="pending" and "等待飞行恢复" or e.phase
-    return string.format("冲撞作战系统 1.1.7：%s；接口%s；模式%s；候选 %d；结算 %d；本帧细检 %d/16、体积查询 %d；冲撞器%s；异常 %d。",
+    return string.format("冲撞作战系统 1.1.8：%s；接口%s；模式%s；候选 %d；结算 %d；本帧细检 %d/16、体积查询 %d；冲撞器%s；异常 %d。",
         runtime.config.enabled and "开启" or "关闭",runtime.ready and "就绪" or "未接管",
         tostring(n.mode or "未知"),n.candidates or 0,s.hits,s.nativeTests,s.volumeQueries or 0,equipmentPhase,s.errors+(e.errors or 0))
 end)
-adapter.log("1.1.7 已加载；冲刺期间强化原生转向，命中提示显示敌我基础碰撞伤害；三档速度360/450/540 m/s。")
+adapter.log("1.1.8 已加载；敌我共用增强后的中速碰撞伤害曲线，仍保留弱船体50%上限；冲刺转向增强。")

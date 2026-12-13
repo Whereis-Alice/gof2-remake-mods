@@ -26,7 +26,7 @@ function M.sanitizeConfig(config)
     return {
         minSpeed = setting(config, "minSpeed", 10, 5, 50),
         damageDivisor = setting(config, "damageDivisor", 250, 200, 1000),
-        exponent = setting(config, "exponent", 1.5, 1, 2),
+        exponent = setting(config, "exponent", 1.0, 1, 2),
         maxDamageFraction = setting(config, "maxDamageFraction", 0.5, 0.01, 0.5),
         referenceSize = setting(config, "referenceSize", 20, 5, 100),
         minMass = setting(config, "minMass", 0.5, 0.5, 1),

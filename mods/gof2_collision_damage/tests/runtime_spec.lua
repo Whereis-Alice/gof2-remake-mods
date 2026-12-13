@@ -8,7 +8,7 @@ return function(Runtime,geometry,balance,mainSource)
   local f={frame=1,dt=0.1,mode="none",scene="Space",damage={},originals=0,prepares=0,restores=0,physics=0,match=true,logs={}}
   f.player={id=1,object={},collision={},target={},kind="player",alive=true,allowed=true,baseHull=1000,velocity=v(100)}
   f.enemy={id=2,object={},target={},spec={ship=42},kind="npc",alive=true,hostile=true,baseHull=1000,velocity=v()}
-  local c={enabled=true,minSpeed=10,damageDivisor=250,exponent=1.5,maxDamageFraction=0.5,minMass=0.5,maxMass=4,referenceSize=20,
+  local c={enabled=true,minSpeed=10,damageDivisor=250,exponent=1.0,maxDamageFraction=0.5,minMass=0.5,maxMass=4,referenceSize=20,
    graceSeconds=0.5,releaseSeconds=0.12,teleportSpeedMps=3000,maxSweepMeters=300,separationSkinMeters=0.02,
    maxNativeTests=16,maxCandidates=4,massOverrides={},debug=false,refreshSeconds=0.25,contactSkinMeters=0.12}
   local A={}

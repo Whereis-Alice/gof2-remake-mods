@@ -27,6 +27,9 @@ return function(diagnostics)
     near(detail.player.requested,632.45553203368,"protection does not erase the formula request")
     check(valid,"native protection is separated from the formula result")
     check(text:find("原生保护期",1,true)~=nil,"HUD identifies player collision protection")
+    protected[14]=5
+    text,detail,valid=diagnostics.format(protected)
+    check(not valid,"protection cannot hide a mismatch in the core formula request")
 
     local unequal = {
         38, 4, 1, 4000, 1000, 7.6, 30.4, 10, 500, 1.5, 10, 0.5, 2,

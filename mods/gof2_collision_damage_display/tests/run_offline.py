@@ -19,7 +19,7 @@ def main() -> None:
     manifest = json.loads((root / "mod.json").read_text(encoding="utf-8-sig"))
     assert manifest["id"] == "gof2_collision_damage_display"
     assert manifest["name"] == "GoF2 Re 撞击伤害计算显示"
-    assert manifest["version"] == "1.0.1"
+    assert manifest["version"] == "1.0.2"
     assert "gof2_collision_damage>=1.2.3" in manifest["dependencies"]
 
     lua = LuaRuntime(unpack_returned_tuples=True)
@@ -28,9 +28,12 @@ def main() -> None:
         lua.compile(path.read_text(encoding="utf-8-sig"), name=str(path))
     source = (root / "scripts/lib/diagnostics.lua").read_text(encoding="utf-8-sig")
     loaded["lib.diagnostics"] = lua.execute(source, name="lib.diagnostics")
-    suite = lua.execute((root / "tests/display_spec.lua").read_text(encoding="utf-8-sig"))
-    count = int(suite(loaded["lib.diagnostics"]))
-    print(f"display: {count} assertions passed")
+    display_suite = lua.execute((root / "tests/display_spec.lua").read_text(encoding="utf-8-sig"))
+    display_count = int(display_suite(loaded["lib.diagnostics"]))
+    hud_suite = lua.execute((root / "tests/hud_spec.lua").read_text(encoding="utf-8-sig"))
+    hud_count = int(hud_suite(loaded["lib.diagnostics"], (root / "scripts/main.lua").read_text(encoding="utf-8-sig")))
+    print(f"display: {display_count} assertions passed")
+    print(f"hud: {hud_count} assertions passed")
     print("PASS: manifest, dependency, Lua 5.2 syntax and formula checks")
 
 

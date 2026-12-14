@@ -91,7 +91,13 @@ function M.new(A,config,unused,balance)
             detail.multiplier,detail.baseCapFraction,detail.finalMultiplier,
             detail.requestedA,detail.requestedB,playerRequest,enemyRequest,playerProtected,
             loss(playerReport,"shield"),loss(playerReport,"armor"),loss(playerReport,"hull"),
-            loss(enemyReport,"shield"),loss(enemyReport,"armor"),loss(enemyReport,"hull"))
+            loss(enemyReport,"shield"),loss(enemyReport,"armor"),loss(enemyReport,"hull"),
+            loss(detail.playerConfig,"shield"),loss(detail.playerConfig,"maxShield"),
+            loss(detail.playerConfig,"armor"),loss(detail.playerConfig,"maxArmor"),
+            loss(detail.playerConfig,"hull"),loss(detail.playerConfig,"maxHull"),detail.playerSpeed,
+            loss(detail.enemyConfig,"shield"),loss(detail.enemyConfig,"maxShield"),
+            loss(detail.enemyConfig,"armor"),loss(detail.enemyConfig,"maxArmor"),
+            loss(detail.enemyConfig,"hull"),loss(detail.enemyConfig,"maxHull"),detail.enemySpeed)
     end
     local function hit(a,pushNormal)
         if not active or not a or not A.npcAllowed(a) then return false end
@@ -114,6 +120,13 @@ function M.new(A,config,unused,balance)
         local playerHealth=A.baseHull(player)+A.baseArmor(player)
         local enemyHealth=A.baseHull(a)+A.baseArmor(a)
         local detail=balance.calculateDetailed(speed,weight(player),weight(a),playerHealth,enemyHealth,R.config)
+        detail.playerSpeed,detail.enemySpeed=length(pv),length(nv)
+        if A.collisionSnapshot then
+            local ok,snapshot=pcall(A.collisionSnapshot,player)
+            if ok then detail.playerConfig=snapshot end
+            ok,snapshot=pcall(A.collisionSnapshot,a)
+            if ok then detail.enemyConfig=snapshot end
+        end
         local dp,dn=detail.requestedA,detail.requestedB
         -- Native grace is per player, while pair latching is per enemy. Honor
         -- it before applying our player-side request as well: a previous

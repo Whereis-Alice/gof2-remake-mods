@@ -203,6 +203,14 @@ local details=A.damage(a1,40,false,v(1,0,0))
 check(type(details)=="table","damage reports a synchronous pool delta")
 check(details.shield==40 and details.armor==0 and details.hull==0 and details.total==40,
     "damage report separates shield loss from armor and hull")
+local configuration=A.collisionSnapshot(a1)
+check(configuration.shield==t1.hitpoints.shield and configuration.maxShield==t1.hitpoints.maxShield
+    and configuration.armor==t1.hitpoints.armor and configuration.maxArmor==t1.hitpoints.maxArmor
+    and configuration.hull==t1.hitpoints.hull and configuration.maxHull==t1.hitpoints.maxHull,
+    "diagnostic snapshot reads all current and maximum native health pools")
+local cachedShield=configuration.shield
+t1.hitpoints.shield=t1.hitpoints.shield-1
+check(configuration.shield==cachedShield,"snapshot is an independent numeric copy of pre-impact pools")
 local beforeReceived=t1.received
 t1.invulnerable=true
 details=A.damage(a1,40,false,v(1,0,0))
@@ -240,6 +248,9 @@ t2.hitpoints=savedHp;t2.onDamage=nil
 local originalDamage=t2.Damage;t2.Damage=function() end;t2.hitpoints={shield=100,armor=0,hull="invalid"}
 check(A.damage(a2,20,false,v(1,0,0))==true,"incomplete or invalid pool values are not reported as known loss")
 t2.hitpoints=savedHp;t2.Damage=originalDamage
+local oldMaxArmor=t2.hitpoints.maxArmor;t2.hitpoints.maxArmor=nil
+check(A.collisionSnapshot(a2).maxArmor==-1,"missing maximum health is unknown instead of a fabricated zero")
+t2.hitpoints.maxArmor=oldMaxArmor
 t2.forwardTo={};t2.hitpoints.shield=100
 local forwardedBefore=t2.received
 check(A.damage(a2,20,false,v(1,0,0))==true and t2.received==forwardedBefore+20,

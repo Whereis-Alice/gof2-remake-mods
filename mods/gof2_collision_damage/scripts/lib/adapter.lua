@@ -332,6 +332,18 @@ function M.new(game)
         result.total=result.shield+result.armor+result.hull
         return result
     end
+    -- Diagnostic values are captured before either damage call. Unknown data
+    -- stays -1 rather than being shown as an empty shield or missing armor.
+    function A.collisionSnapshot(a)
+        local hp=A.field(a and a.target,"hitpoints")
+        if not hp and a and a.kind=="player" then hp=A.field(a.health,"Hp") end
+        local result={}
+        for _,key in ipairs({"shield","maxShield","armor","maxArmor","hull","maxHull"}) do
+            local value=A.field(hp,key)
+            result[key]=finite(value) and value>=0 and value or -1
+        end
+        return result
+    end
     function A.damage(a,amount,byNpc,normal)
         local target=a and a.target
         if amount<1 or not A.alive(a) then

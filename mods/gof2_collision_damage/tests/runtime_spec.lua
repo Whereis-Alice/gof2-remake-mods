@@ -36,6 +36,12 @@ return function(Runtime,geometry,balance,mainSource)
   function A.nativeMass(a) return a.mass or 1 end
   function A.baseHull(a) return a.baseHull end
   function A.baseArmor(a) return a.baseArmor end
+  function A.collisionSnapshot(a)
+   f.snapshotReads=(f.snapshotReads or 0)+1
+   local result={}
+   for key,value in pairs(a.pools or {}) do result[key]=value end
+   return result
+  end
   function A.nativePrepare() f.prepares=f.prepares+1;f.proxy=true;f.state={};if f.priority then f.priority.ready=true end;return f.state end
   function A.nativeRestore(state) if state then f.restores=f.restores+1;f.restoredState=state;f.proxy=false end end
   function A.nativeRamContact(_,_,_,_,budget,displacement)
@@ -102,6 +108,27 @@ return function(Runtime,geometry,balance,mainSource)
  near(event[14],dn*2,"diagnostic formula request matches the damage call")
  near(event[16],dn*2,"diagnostic reports the player submitted amount")
  near(event[17],dn*2,"diagnostic reports the enemy submitted amount")
+ check(event.n==38,"extended diagnostic event preserves 24 fields and appends two seven-value configurations")
+ near(event[31],100,"player flight speed is included separately from normal closing speed")
+ near(event[38],0,"stationary enemy flight speed is reported as zero")
+ f=fixture();f.player.velocity=v(30,40);f.enemy.velocity=v(0,0,12)
+ f.player.pools={shield=40,maxShield=100,armor=80,maxArmor=200,hull=300,maxHull=400}
+ f.enemy.pools={shield=50,maxShield=150,armor=90,maxArmor=250,hull=350,maxHull=500}
+ f.onDamage=function()
+  f.player.pools.shield=0;f.enemy.pools.armor=0
+ end
+ f.next(true)
+ local snapshotEvent=f.events[1].args
+ check(snapshotEvent[25]==40 and snapshotEvent[26]==100 and snapshotEvent[27]==80
+  and snapshotEvent[28]==200 and snapshotEvent[29]==300 and snapshotEvent[30]==400,
+  "all player configuration fields capture the original pre-damage values")
+ check(snapshotEvent[32]==50 and snapshotEvent[33]==150 and snapshotEvent[34]==90
+  and snapshotEvent[35]==250 and snapshotEvent[36]==350 and snapshotEvent[37]==500,
+  "enemy configuration is captured before even the first damage callback")
+ near(snapshotEvent[31],50,"player flight speed uses the full velocity vector magnitude in m/s")
+ near(snapshotEvent[38],12,"enemy flight speed is not converted a second time")
+ check(f.snapshotReads==2,"one configuration snapshot per side is sufficient")
+ f=fixture();f.next(true)
  check(f.damage[1].actor==f.enemy and not f.damage[1].byNpc,"player ram keeps kill attribution")
  check(f.damage[2].actor==f.player and f.damage[2].byNpc,"player harm uses NPC attribution")
  check((f.ramOriginal or 0)==0,"enemy contact never doubles native player damage")
@@ -265,6 +292,7 @@ return function(Runtime,geometry,balance,mainSource)
  f=fixture();for i=1,100 do f.next(false) end
  check(f.originals==100 and f.hullOriginals==200 and f.prepares==100 and f.restores==100,"empty frames only enter frame and hull scopes")
  check(f.physics==0 and (f.contactCalls or 0)==0 and #f.damage==0,"empty Exact frames never scan buffers, add Physics or invent damage")
+ check((f.snapshotReads or 0)==0,"empty flight frames do not read diagnostic health configurations")
  check(f.refines==nil,"ordinary Exact frames never enter equipment refinement")
  f=fixture();local accepted=f.runtime.priority(f.enemy.target,0.5)
  check(accepted and not f.runtime.priorityReady(f.enemy.target),"priority skill waits for native preparation")

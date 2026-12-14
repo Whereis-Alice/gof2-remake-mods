@@ -642,11 +642,22 @@ function M.attach(A,game)
         local target=A.obstacleTarget(obstacle)
         return actorOf(target)
     end
-    function A.nativeRamContact(collision,player,normal,config,budget)
+    function A.nativeRamContact(collision,player,normal,config,budget,contactDisplacement)
         if budget<=0 then return nil,0 end
         local n=vec(normal)
         if not n or length(n)<1e-6 then return nil,0 end
         n=mul(n,1/length(n))
+        local displacement=vec(contactDisplacement)
+        local rewind=math.max(0.002,config.contactSkinMeters or 0.12)
+        if displacement then
+            -- PlayerCollision calls Ram after it has already pushed the ship
+            -- out of the overlapping native hull. Rewind by that measured
+            -- correction to reconstruct the pose that actually penetrated.
+            local correction=dot(displacement,n)
+            if finite(correction) and correction>0 then
+                rewind=math.max(rewind,math.min(300,correction+rewind))
+            end
+        end
         -- Runtime calls this only for an actual Ram inside CheckHulls.
         local overlaps=A.field("GoF2Remake.Flight.PlayerCollision","overlaps")
         A.nativeStatistics.bufferReads=A.nativeStatistics.bufferReads+1
@@ -674,7 +685,6 @@ function M.attach(A,game)
                             local t=A.field(shape,"transform")
                             local p=vec(A.field(t,"position"))
                             if p then
-                                local rewind=math.max(0.002,config.contactSkinMeters or 0.12)
                                 local ct=A.field(collider,"transform")
                                 tested=tested+1
                                 local yes,dir,depth=A.call("UnityEngine.Physics","ComputePenetration",shape,clr(sub(p,mul(n,rewind))),A.field(t,"rotation"),

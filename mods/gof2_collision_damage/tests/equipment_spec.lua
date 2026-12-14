@@ -183,7 +183,7 @@ return function(Equipment)
         "native turn scale is restored as soon as the ram ends")
     f=fixture();f.begin();f.charge()
     f.listener(f.target,280,50,200,2,{total=50,shield=30,armor=10,hull=10},{total=120,shield=0,armor=20,hull=100})
-    check(f.messages[#f.messages]=="冲撞命中 280 m/s；敌舰提交 200，实损 120（盾0／甲20／船体100）；玩家提交 50，实损 50（盾30／甲10／船体10）。",
+    check(f.messages[#f.messages]=="冲撞命中 280 m/s；敌舰提交 200，实损 120（盾损 0／甲损 20／船体损失 100）；玩家提交 50，实损 50（盾损 30／甲损 10／船体损失 10）。",
         "ram notice separates actual native pool losses from submitted damage for both sides")
     f=fixture();f.devices.sfx={}
     function f.devices.sfx:PlayOneShot(clip,gain) f.soundGain=gain;f.soundClip=clip end

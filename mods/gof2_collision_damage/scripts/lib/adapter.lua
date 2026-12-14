@@ -350,14 +350,21 @@ function M.new(game)
         if not a or a.kind~="npc" or type(report)~="table" or not finite(report.total) or report.total<=0 then return false end
         local layer=report.hull>0 and "hitHull" or report.armor>0 and "hitArmor" or report.shield>0 and "hitShield" or nil
         if not layer then return false end
-        if impactAssets==nil then impactAssets=A.call("GoF2Remake.Flight.CombatAssets","Load") or false end
+        if impactAssets==nil then
+            impactAssets=A.call("GoF2Remake.Flight.CombatAssets","Load") or false
+            if not impactAssets then A.warn("ram-impact-assets","无法读取原版战斗受击音效资源。") end
+        end
         if not impactAssets then return false end
         local clips=A.field(impactAssets,layer)
         local clip=clips and A.call("GoF2Remake.Flight.CombatAssets","Pick",clips)
         local position=A.position(a)
-        if not clip or not position then return false end
+        if not clip then A.warn("ram-impact-clip-"..layer,"原版受击音效组为空："..layer); return false end
+        if not position then return false end
         local vector=game.type("UnityEngine.Vector3").__new(position.x,position.y,position.z)
-        A.call("GoF2Remake.Flight.Sfx","PlayAt",clip,vector)
+        -- A modest gain compensates for this deliberately short, quiet original
+        -- incoming-fire clip and helps it win the native one-shot voice pool.
+        local ok,err=pcall(game.call,"GoF2Remake.Flight.Sfx","PlayAt",clip,vector,1.6)
+        if not ok then A.warn("ram-impact-play-"..layer,err); return false end
         return true
     end
     function A.pushFeedback(a)

@@ -20,7 +20,7 @@ def main() -> None:
     manifest = json.loads((root / "mod.json").read_text(encoding="utf-8-sig"))
     assert manifest["id"] == "gof2_collision_damage"
     assert manifest["name"] == "GoF2 Re 冲撞作战系统"
-    assert manifest["version"] == "1.2.1"
+    assert manifest["version"] == "1.2.2"
     preview = (root / manifest["preview"]).read_bytes()
     assert preview[:8] == b"\x89PNG\r\n\x1a\n"
     assert struct.unpack(">II", preview[16:24]) == (640, 360)
@@ -41,7 +41,7 @@ def main() -> None:
     assert defaults["maxDamageFraction"] <= 0.5
     assert defaults["damageDivisor"] == 500 and defaults["exponent"] == 1.5
     assert defaults["damageMultiplier"] == 10.0
-    assert defaults["enemyDamageMultiplier"] == 2.0
+    assert defaults["ramDamageMultiplier"] == 2.0
     lua = LuaRuntime(unpack_returned_tuples=True)
     loaded = lua.globals().package.loaded
     for path in sorted(root.rglob("*.lua")):

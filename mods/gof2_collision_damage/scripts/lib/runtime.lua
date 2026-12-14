@@ -13,8 +13,8 @@ end
 function M.new(A,config,unused,balance)
     balance=balance or require("lib.balance")
     local R={adapter=A,config=config,ready=false,clock=0,generation=0,pairs={},frame=nil,
-        nativeContext=nil,path=nil,target=nil,
-        statistics={frames=0,contacts=0,hits=0,errors=0,nativeTests=0,bufferReads=0,volumeQueries=0,rams=0,skillTests=0,teleports=0}}
+        nativeContext=nil,path=nil,target=nil,hullContactAnchor=nil,
+        statistics={frames=0,contacts=0,hits=0,errors=0,nativeTests=0,bufferReads=0,volumeQueries=0,rams=0,skillTests=0,teleports=0,unmatchedHullRams=0}}
     local player,playerVelocity,active
     local nativeFallbacks
     local hitListeners={}
@@ -43,7 +43,7 @@ function M.new(A,config,unused,balance)
     end
     function R.reset(full)
         R.generation=R.generation+1; R.pairs={}; R.frame=nil; player=nil; active=false
-        R.nativeContext=nil; R.path=nil; R.target=nil
+        R.nativeContext=nil; R.path=nil; R.target=nil; R.hullContactAnchor=nil
         nativeFallbacks=nil
         if A.nativeReset then A.nativeReset() end
         if full and A.reset then A.reset() end
@@ -88,13 +88,13 @@ function M.new(A,config,unused,balance)
         local playerHealth=A.baseHull(player)+A.baseArmor(player)
         local enemyHealth=A.baseHull(a)+A.baseArmor(a)
         local dp,dn=balance.calculate(speed,weight(player),weight(a),playerHealth,enemyHealth,R.config)
-        -- Both ships use the native game's nonlinear speed-loss curve and
-        -- their own hull + armor durability. Enemy damage keeps the previously
-        -- requested twofold offensive bonus, capped at that ship's own total.
-        local enemyMultiplier=R.config.enemyDamageMultiplier
-        if not finite(enemyMultiplier) then enemyMultiplier=2 end
-        dn=dn*math.max(1,math.min(4,enemyMultiplier))
-        if finite(enemyHealth) and enemyHealth>0 then dn=math.min(enemyHealth,dn) end
+        -- Both ships use the same lethality multiplier and their own durability
+        -- cap, so the damage rule is reciprocal even for unequal hulls.
+        local ramMultiplier=R.config.ramDamageMultiplier
+        if not finite(ramMultiplier) then ramMultiplier=2 end
+        ramMultiplier=math.max(1,math.min(4,ramMultiplier))
+        dp=math.min(playerHealth,dp*ramMultiplier)
+        dn=math.min(enemyHealth,dn*ramMultiplier)
         -- Native grace is per player, while pair latching is per enemy. Honor
         -- it before applying our player-side request as well: a previous
         -- native fallback or a second ship must not bypass the same grace.
@@ -188,11 +188,12 @@ function M.new(A,config,unused,balance)
     end
     function R.checkHulls(original,self,landmarks)
         if not active or R.nativeContext==nil then return original(self,landmarks) end
-        local oldPath,oldTarget=R.path,R.target
+        local oldPath,oldTarget,oldAnchor=R.path,R.target,R.hullContactAnchor
         -- Landmark and asteroid contacts cannot read a stale enemy buffer.
         R.path=landmarks and "hulls-landmarks" or "hulls"; R.target=nil
+        R.hullContactAnchor=not landmarks and vec(A.position(player)) or nil
         local result=table.pack(pcall(original,self,landmarks))
-        R.path=oldPath; R.target=oldTarget
+        R.path=oldPath; R.target=oldTarget; R.hullContactAnchor=oldAnchor
         if not result[1] then error(result[2]) end
         return table.unpack(result,2,result.n)
     end
@@ -213,13 +214,26 @@ function M.new(A,config,unused,balance)
             local budget=R.config.maxNativeTests-R.statistics.nativeTests
             if budget>0 then
                 local tested
-                actor,tested=A.nativeRamContact(self,player,normal,R.config,budget)
+                local displacement
+                local current=vec(A.position(player))
+                if R.hullContactAnchor and current then
+                    displacement=sub(current,R.hullContactAnchor)
+                    R.hullContactAnchor=current
+                end
+                actor,tested=A.nativeRamContact(self,player,normal,R.config,budget,displacement)
                 R.statistics.nativeTests=R.statistics.nativeTests+(tested or 0)
                 R.statistics.bufferReads=R.statistics.bufferReads+1
             end
         elseif R.path=="hulls-landmarks" then actor=nil end
         if hit(actor,normal) then return end
         if R.path=="hulls" then
+            if not actor then
+                R.statistics.unmatchedHullRams=R.statistics.unmatchedHullRams+1
+                if R.config.debug then
+                    A.log(string.format("舰体碰撞已触发，但敌舰关联失败；缓冲细检 %d/%d。",
+                        R.statistics.nativeTests,R.config.maxNativeTests))
+                end
+            end
             if not nativeFallbacks then nativeFallbacks={} end
             nativeFallbacks[#nativeFallbacks+1]={original=original,self=self,normal=normal,
                 velocity=A.nativePlayerVelocity(self)}

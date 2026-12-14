@@ -61,7 +61,7 @@ classes["GoF2Remake.Flight.CombatAssets"]={
     Load=function() return impactAssets end,
     Pick=function(clips) return clips and clips[1] end,
 }
-classes["GoF2Remake.Flight.Sfx"]={PlayAt=function(clip,position) sfxEvents[#sfxEvents+1]={clip=clip,position=position} end}
+classes["GoF2Remake.Flight.Sfx"]={PlayAt=function(clip,position,gain) sfxEvents[#sfxEvents+1]={clip=clip,position=position,gain=gain} end}
 classes["GoF2Remake.Modding.ModShipKits"]={Armor=function(s,fallback)
     check(s==ship and fallback==0,"base hull uses ship definition"); return s.armor
 end}
@@ -173,6 +173,7 @@ check(A.baseArmor(a1)==50000,"NPC maximum armor is read separately from shield")
 local soundsBefore=#sfxEvents
 check(A.ramImpact(a1,{total=5,shield=5,armor=0,hull=0}) and sfxEvents[#sfxEvents].clip=="shield-hit",
     "enemy shield damage plays the original shield impact sound in space")
+check(sfxEvents[#sfxEvents].gain==1.6,"enemy collision sound gets a modest audibility boost")
 check(A.ramImpact(a1,{total=5,shield=0,armor=5,hull=0}) and sfxEvents[#sfxEvents].clip=="armor-hit",
     "enemy armor damage plays the original armor impact sound in space")
 check(A.ramImpact(a1,{total=5,shield=0,armor=0,hull=5}) and sfxEvents[#sfxEvents].clip=="hull-hit",

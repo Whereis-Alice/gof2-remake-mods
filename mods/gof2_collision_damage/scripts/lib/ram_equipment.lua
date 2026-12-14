@@ -527,7 +527,7 @@ function M.new(game,A,R,specs)
         for _,key in ipairs({"total","shield","armor","hull"}) do
             if not finite(report[key]) or report[key]<0 then return "实损未读取" end
         end
-        return string.format("实损 %.0f（盾%.0f／甲%.0f／船体%.0f）",
+        return string.format("实损 %.0f（盾损 %.0f／甲损 %.0f／船体损失 %.0f）",
             report.total,report.shield,report.armor,report.hull)
     end
     E.unsubscribe=R.onHit(function(target,speed,playerDamage,enemyDamage,targetId,playerReport,enemyReport)

@@ -28,9 +28,8 @@ function M.sanitizeConfig(config)
         damageDivisor = setting(config, "damageDivisor", 500, 250, 1000),
         exponent = setting(config, "exponent", 1.5, 1, 2),
         damageMultiplier = setting(config, "damageMultiplier", 10.0, 1, 20),
-        -- Apply this only after the two ships' own speed-loss / durability
-        -- baselines are calculated; player counter-damage stays independent.
-        enemyDamageMultiplier = setting(config, "enemyDamageMultiplier", 2.0, 1, 4),
+        -- This shared ram lethality factor applies to both ships equally.
+        ramDamageMultiplier = setting(config, "ramDamageMultiplier", 2.0, 1, 4),
         maxDamageFraction = setting(config, "maxDamageFraction", 0.5, 0.01, 0.5),
         referenceSize = setting(config, "referenceSize", 20, 5, 100),
         minMass = setting(config, "minMass", 0.5, 0.5, 1),

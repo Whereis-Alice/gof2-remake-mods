@@ -522,6 +522,9 @@ function M.new(game,A,R,specs)
         return {phase=E.state and E.state.phase or E.pendingUse and "pending" or "idle",last=E.last,started=E.statistics.started,
             hits=E.statistics.hits,cancelled=E.statistics.cancelled,errors=E.statistics.errors}
     end
+    function E.isGuidedTarget(targetId)
+        return E.state~=nil and E.state.targetId==targetId
+    end
     local function lossText(report)
         if type(report)~="table" then return "实损未读取" end
         for _,key in ipairs({"total","shield","armor","hull"}) do

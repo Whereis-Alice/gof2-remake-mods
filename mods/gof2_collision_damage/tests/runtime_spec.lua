@@ -5,7 +5,7 @@ return function(Runtime,geometry,balance,mainSource)
  local function near(a,b,msg) check(math.abs(a-b)<1e-7,msg) end
  local function v(x,y,z) return {x=x or 0,y=y or 0,z=z or 0} end
  local function fixture()
-  local f={frame=1,dt=0.1,mode="none",scene="Space",damage={},originals=0,prepares=0,restores=0,physics=0,match=true,logs={}}
+  local f={frame=1,dt=0.1,mode="none",scene="Space",damage={},events={},originals=0,prepares=0,restores=0,physics=0,match=true,logs={}}
   f.player={id=1,object={},collision={},target={},kind="player",alive=true,allowed=true,baseHull=1000,baseArmor=0,velocity=v(100)}
   f.enemy={id=2,object={},target={},spec={ship=42},kind="npc",alive=true,hostile=true,baseHull=1000,baseArmor=0,velocity=v()}
   local c={enabled=true,minSpeed=10,damageDivisor=500,exponent=1.5,damageMultiplier=10,ramDamageMultiplier=2,
@@ -66,6 +66,9 @@ return function(Runtime,geometry,balance,mainSource)
    return a.report or true
   end
   function A.ramImpact(a,report) f.impacts=f.impacts or {};f.impacts[#f.impacts+1]={actor=a,report=report} end
+  function A.emit(name,...)
+   f.events[#f.events+1]={name=name,args=table.pack(...)}
+  end
   function A.reset() f.resets=(f.resets or 0)+1 end
   function A.log(t) f.logs[#f.logs+1]=t end
   function A.notice(t) A.log(t) end
@@ -91,6 +94,14 @@ return function(Runtime,geometry,balance,mainSource)
  near(dn,316.22776601684,"native speed-loss curve before shared combat multiplier")
  check(#f.damage==2,"native hull contact damages both ships")
  near(f.damage[1].amount,dn*2,"enemy receives shared ram multiplier");near(f.damage[2].amount,dp*2,"player receives the same ram multiplier")
+ check(#f.events==1 and f.events[1].name=="gof2_collision_damage:manual_hit_v1","manual contact emits one scalar diagnostic event")
+ local event=f.events[1].args
+ near(event[1],100,"diagnostic captures the contact normal speed")
+ near(event[6],50,"diagnostic includes player velocity loss")
+ near(event[7],50,"diagnostic includes enemy velocity loss")
+ near(event[14],dn*2,"diagnostic formula request matches the damage call")
+ near(event[16],dn*2,"diagnostic reports the player submitted amount")
+ near(event[17],dn*2,"diagnostic reports the enemy submitted amount")
  check(f.damage[1].actor==f.enemy and not f.damage[1].byNpc,"player ram keeps kill attribution")
  check(f.damage[2].actor==f.player and f.damage[2].byNpc,"player harm uses NPC attribution")
  check((f.ramOriginal or 0)==0,"enemy contact never doubles native player damage")
@@ -193,6 +204,16 @@ return function(Runtime,geometry,balance,mainSource)
  f.runtime.onHit(function(_,_,_,_,_,p,e) playerReport,enemyReport=p,e end)
  f.next(true)
  check(playerReport==f.player.report and enemyReport==f.enemy.report,"runtime forwards measured losses after both native damage calls")
+ check(f.events[1].args[19]==5 and f.events[1].args[20]==10 and f.events[1].args[21]==5,
+  "diagnostic event reports measured player shield, armor and hull losses")
+ check(f.events[1].args[22]==0 and f.events[1].args[24]==100,
+  "diagnostic event reports measured enemy shield and hull losses")
+ f=fixture();f.player.velocity=v(5);f.next(true)
+ check(#f.damage==0 and #f.events==1,"recognized low-speed contact is visible even when formula damage is zero")
+ near(f.events[1].args[1],5,"zero-damage event still contains the measured contact speed")
+ near(f.events[1].args[16],0,"sub-point damage is reported as no submitted request")
+ f=fixture();f.runtime.setGuidedContactClassifier(function() return true end);f.next(true)
+ check(#f.events==0,"guided equipment contact is excluded from manual-only diagnostics")
  f=fixture();f.enemy.report={total=90,shield=30,armor=40,hull=20};f.next(true)
  check(#f.impacts==1 and f.impacts[1].actor==f.enemy and f.impacts[1].report==f.enemy.report,
   "enemy spatial impact feedback follows a measured native shield/armor/hull loss")

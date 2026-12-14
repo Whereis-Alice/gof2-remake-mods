@@ -18,6 +18,7 @@ function M.new(A,config,unused,balance)
     local player,playerVelocity,active
     local nativeFallbacks
     local hitListeners={}
+    local guidedContactClassifier
     function R.active() return R.ready and A.active(R.config) end
     function R.priority(target,seconds)
         local dt=A.dt()
@@ -40,6 +41,9 @@ function M.new(A,config,unused,balance)
         local subscription={fn=fn,active=true}
         hitListeners[#hitListeners+1]=subscription
         return function() subscription.active=false end
+    end
+    function R.setGuidedContactClassifier(fn)
+        guidedContactClassifier=type(fn)=="function" and fn or nil
     end
     function R.reset(full)
         R.generation=R.generation+1; R.pairs={}; R.frame=nil; player=nil; active=false
@@ -67,6 +71,28 @@ function M.new(A,config,unused,balance)
         if not finite(value) or value<=0 then value=A.nativeMass(a,R.config) end
         return math.max(R.config.minMass,math.min(R.config.maxMass,value))
     end
+    local function emitManualImpact(detail,playerRequest,enemyRequest,playerProtected,playerReport,enemyReport,targetId)
+        if not A.emit then return end
+        if guidedContactClassifier then
+            local ok,guided=pcall(guidedContactClassifier,targetId)
+            if not ok then
+                if A.warn then A.warn("diagnostic-classifier","无法判断接触是否来自制导冲撞；本次不发送诊断数据。") end
+                return
+            end
+            if guided then return end
+        end
+        local function loss(report,key)
+            if type(report)=="table" and finite(report[key]) and report[key]>=0 then return report[key] end
+            return -1
+        end
+        A.emit("gof2_collision_damage:manual_hit_v1",
+            detail.speed,detail.massA,detail.massB,detail.effectiveHealthA,detail.effectiveHealthB,
+            detail.lossA,detail.lossB,detail.minSpeed,detail.divisor,detail.exponent,
+            detail.multiplier,detail.baseCapFraction,detail.finalMultiplier,
+            detail.requestedA,detail.requestedB,playerRequest,enemyRequest,playerProtected,
+            loss(playerReport,"shield"),loss(playerReport,"armor"),loss(playerReport,"hull"),
+            loss(enemyReport,"shield"),loss(enemyReport,"armor"),loss(enemyReport,"hull"))
+    end
     local function hit(a,pushNormal)
         if not active or not a or not A.npcAllowed(a) then return false end
         local normal=vec(pushNormal)
@@ -87,20 +113,18 @@ function M.new(A,config,unused,balance)
         local speed=math.max(0,dot(sub(pv,nv),n))
         local playerHealth=A.baseHull(player)+A.baseArmor(player)
         local enemyHealth=A.baseHull(a)+A.baseArmor(a)
-        local dp,dn=balance.calculate(speed,weight(player),weight(a),playerHealth,enemyHealth,R.config)
-        -- Both ships use the same lethality multiplier and their own durability
-        -- cap, so the damage rule is reciprocal even for unequal hulls.
-        local ramMultiplier=R.config.ramDamageMultiplier
-        if not finite(ramMultiplier) then ramMultiplier=2 end
-        ramMultiplier=math.max(1,math.min(4,ramMultiplier))
-        dp=math.min(playerHealth,dp*ramMultiplier)
-        dn=math.min(enemyHealth,dn*ramMultiplier)
+        local detail=balance.calculateDetailed(speed,weight(player),weight(a),playerHealth,enemyHealth,R.config)
+        local dp,dn=detail.requestedA,detail.requestedB
         -- Native grace is per player, while pair latching is per enemy. Honor
         -- it before applying our player-side request as well: a previous
         -- native fallback or a second ship must not bypass the same grace.
         local grace=A.field(player.collision,"graceLeft",0)
+        local playerProtected=finite(grace) and grace>0 and dp>=1
         if finite(grace) and grace>0 then dp=0 end
-        if dp<1 and dn<1 then return true end
+        if dp<1 and dn<1 then
+            emitManualImpact(detail,0,0,playerProtected,{shield=0,armor=0,hull=0},{shield=0,armor=0,hull=0},a.targetId or A.id(a.target))
+            return true
+        end
         pair.last=R.clock; R.statistics.hits=R.statistics.hits+1
         -- Native Ram sets grace before Damage too. If a damage callback fails
         -- after applying HP loss, the native fallback cannot apply it again.
@@ -109,6 +133,7 @@ function M.new(A,config,unused,balance)
         local byNpc=math.max(0,-dot(nv,n))>math.max(0,dot(pv,n))+1
         local enemyReport,playerReport
         if dp<1 then playerReport={shield=0,armor=0,hull=0,total=0} end
+        if dn<1 then enemyReport={shield=0,armor=0,hull=0,total=0} end
         if dn>=1 then
             enemyReport=A.damage(a,dn,byNpc,n)
             if type(enemyReport)=="table" and A.ramImpact then pcall(A.ramImpact,a,enemyReport) end
@@ -116,6 +141,8 @@ function M.new(A,config,unused,balance)
         if R.generation~=epoch or not A.playerAllowed(player) then return true end
         if dp>=1 then playerReport=A.damage(player,dp,true,normal) end
         if R.generation~=epoch then return true end
+        emitManualImpact(detail,dp>=1 and dp or 0,dn>=1 and dn or 0,
+            playerProtected,playerReport,enemyReport,a.targetId or A.id(a.target))
         -- Equipment receives a local notification only after both damage
         -- requests have completed. Clearing its priority lease cannot reset
         -- the native scope or interrupt balanced player counter-damage.

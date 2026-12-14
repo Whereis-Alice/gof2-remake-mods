@@ -36,6 +36,12 @@ function M.new(game)
         pcall(game.log,"GoF2 Re 冲撞作战系统",tostring(text))
     end
     function A.notice(text) pcall(game.message,text) end
+    function A.emit(name,...)
+        if type(game.emit)~="function" then return false end
+        local ok,err=pcall(game.emit,name,...)
+        if not ok then A.warn("diagnostic-event",err) end
+        return ok
+    end
     function A.warn(key,text)
         if A.warned[key] then return end
         A.warned[key]=true; A.log(text)

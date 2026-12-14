@@ -56,25 +56,46 @@ local function damage(speedLoss, effectiveHealth, config)
     return effectiveHealth * fraction
 end
 
+-- Describe the same per-side curve used by the live collision runtime. The
+-- detailed result is also sent to the optional diagnostic mod, so keep this
+-- function as the single source of thresholds, losses, and damage caps.
+function M.calculateDetailed(relativeNormalSpeed, massA, massB, effectiveHealthA, effectiveHealthB, config)
+    config = M.sanitizeConfig(config)
+    massA, massB = weight(massA, config), weight(massB, config)
+    effectiveHealthA, effectiveHealthB = baseHull(effectiveHealthA), baseHull(effectiveHealthB)
+    local speed = finite(relativeNormalSpeed) and math.max(0, relativeNormalSpeed) or 0
+    local total = massA + massB
+    -- Multiply by the ratio, rather than speed * mass / total: it also avoids
+    -- overflowing on a finite speed near the floating point limit.
+    local lossA = speed * (massB / total)
+    local lossB = speed * (massA / total)
+    local eligible = finite(relativeNormalSpeed) and relativeNormalSpeed >= config.minSpeed
+        and effectiveHealthA > 0 and effectiveHealthB > 0
+    local baseA = eligible and damage(lossA, effectiveHealthA, config) or 0
+    local baseB = eligible and damage(lossB, effectiveHealthB, config) or 0
+    local requestedA = math.min(effectiveHealthA, baseA * config.ramDamageMultiplier)
+    local requestedB = math.min(effectiveHealthB, baseB * config.ramDamageMultiplier)
+    return {
+        speed = speed, massA = massA, massB = massB,
+        effectiveHealthA = effectiveHealthA, effectiveHealthB = effectiveHealthB,
+        lossA = lossA, lossB = lossB,
+        baseA = baseA, baseB = baseB,
+        requestedA = requestedA, requestedB = requestedB,
+        minSpeed = config.minSpeed, divisor = config.damageDivisor,
+        exponent = config.exponent, multiplier = config.damageMultiplier,
+        baseCapFraction = config.maxDamageFraction,
+        finalMultiplier = config.ramDamageMultiplier,
+    }
+end
+
 -- Use the closing speed projected onto the A -> B contact normal, before
 -- either ship is pushed out. No extra booster multiplier belongs here.
 -- Each ship uses its own maximum hull + armor pool as its damage baseline.
 -- Shields stay a separate first-absorption pool, as in the native game.
 function M.calculate(relativeNormalSpeed, massA, massB, effectiveHealthA, effectiveHealthB, config)
-    config = M.sanitizeConfig(config)
-    if not finite(relativeNormalSpeed) or relativeNormalSpeed < config.minSpeed then
-        return 0, 0
-    end
-    massA, massB = weight(massA, config), weight(massB, config)
-    local total = massA + massB
-    -- Multiply by the ratio, rather than speed * mass / total: it also avoids
-    -- overflowing on a finite speed near the floating point limit.
-    local lossA = relativeNormalSpeed * (massB / total)
-    local lossB = relativeNormalSpeed * (massA / total)
-    effectiveHealthA, effectiveHealthB = baseHull(effectiveHealthA), baseHull(effectiveHealthB)
-    if effectiveHealthA == 0 or effectiveHealthB == 0 then return 0, 0 end
-    return damage(lossA, effectiveHealthA, config),
-        damage(lossB, effectiveHealthB, config)
+    local detail = M.calculateDetailed(relativeNormalSpeed, massA, massB,
+        effectiveHealthA, effectiveHealthB, config)
+    return detail.baseA, detail.baseB
 end
 
 local function component(vector, key, index)

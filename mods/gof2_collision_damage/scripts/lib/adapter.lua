@@ -210,6 +210,12 @@ function M.new(game)
         if not finite(value) or value<=0 then return 0 end
         return math.min(value,2147483647)
     end
+    function A.baseArmor(actor)
+        local hp=actor.kind=="player" and A.field(actor.health,"Hp") or A.field(actor.target,"hitpoints")
+        local value=A.field(hp,"maxArmor",0)
+        if not finite(value) or value<0 then return 0 end
+        return math.min(value,2147483647)
+    end
     local function localBoxes(a)
         local model=a.kind=="player" and A.field(a.object,"visualModel")
             or A.field(A.field(a.object,"modelGo"),"transform")
@@ -338,6 +344,21 @@ function M.new(game)
         pcall(game.setField,target,name,previous)
         if not ok then A.warn("damage",err); error(err) end
         return poolDelta(before,poolSnapshot(target))
+    end
+    local impactAssets
+    function A.ramImpact(a,report)
+        if not a or a.kind~="npc" or type(report)~="table" or not finite(report.total) or report.total<=0 then return false end
+        local layer=report.hull>0 and "hitHull" or report.armor>0 and "hitArmor" or report.shield>0 and "hitShield" or nil
+        if not layer then return false end
+        if impactAssets==nil then impactAssets=A.call("GoF2Remake.Flight.CombatAssets","Load") or false end
+        if not impactAssets then return false end
+        local clips=A.field(impactAssets,layer)
+        local clip=clips and A.call("GoF2Remake.Flight.CombatAssets","Pick",clips)
+        local position=A.position(a)
+        if not clip or not position then return false end
+        local vector=game.type("UnityEngine.Vector3").__new(position.x,position.y,position.z)
+        A.call("GoF2Remake.Flight.Sfx","PlayAt",clip,vector)
+        return true
     end
     function A.pushFeedback(a)
         if a.kind=="player" then A.call(a.collision,"Hit") end

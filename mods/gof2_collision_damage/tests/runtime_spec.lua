@@ -6,9 +6,10 @@ return function(Runtime,geometry,balance,mainSource)
  local function v(x,y,z) return {x=x or 0,y=y or 0,z=z or 0} end
  local function fixture()
   local f={frame=1,dt=0.1,mode="none",scene="Space",damage={},originals=0,prepares=0,restores=0,physics=0,match=true,logs={}}
-  f.player={id=1,object={},collision={},target={},kind="player",alive=true,allowed=true,baseHull=1000,velocity=v(100)}
-  f.enemy={id=2,object={},target={},spec={ship=42},kind="npc",alive=true,hostile=true,baseHull=1000,velocity=v()}
-  local c={enabled=true,minSpeed=10,damageDivisor=250,exponent=1.0,maxDamageFraction=0.5,minMass=0.5,maxMass=4,referenceSize=20,
+  f.player={id=1,object={},collision={},target={},kind="player",alive=true,allowed=true,baseHull=1000,baseArmor=0,velocity=v(100)}
+  f.enemy={id=2,object={},target={},spec={ship=42},kind="npc",alive=true,hostile=true,baseHull=1000,baseArmor=0,velocity=v()}
+  local c={enabled=true,minSpeed=10,damageDivisor=500,exponent=1.5,damageMultiplier=10,enemyDamageMultiplier=2,
+   maxDamageFraction=0.5,minMass=0.5,maxMass=4,referenceSize=20,
    graceSeconds=0.5,releaseSeconds=0.12,teleportSpeedMps=3000,maxSweepMeters=300,separationSkinMeters=0.02,
    maxNativeTests=16,maxCandidates=4,massOverrides={},debug=false,refreshSeconds=0.25,contactSkinMeters=0.12}
   local A={}
@@ -33,6 +34,7 @@ return function(Runtime,geometry,balance,mainSource)
   function A.nativeNpcVelocity(a) return a.velocity or v() end
   function A.nativeMass(a) return a.mass or 1 end
   function A.baseHull(a) return a.baseHull end
+  function A.baseArmor(a) return a.baseArmor end
   function A.nativePrepare() f.prepares=f.prepares+1;f.proxy=true;f.state={};if f.priority then f.priority.ready=true end;return f.state end
   function A.nativeRestore(state) if state then f.restores=f.restores+1;f.restoredState=state;f.proxy=false end end
   function A.nativeRamContact(_,_,_,_,budget) f.contactCalls=(f.contactCalls or 0)+1;if budget<=0 then return nil,0 end;f.physics=f.physics+1;return f.match and f.enemy or nil,1 end
@@ -59,6 +61,7 @@ return function(Runtime,geometry,balance,mainSource)
    if f.onDamage then f.onDamage(a) end
    return a.report or true
   end
+  function A.ramImpact(a,report) f.impacts=f.impacts or {};f.impacts[#f.impacts+1]={actor=a,report=report} end
   function A.reset() f.resets=(f.resets or 0)+1 end
   function A.log(t) f.logs[#f.logs+1]=t end
   function A.notice(t) A.log(t) end
@@ -80,11 +83,10 @@ return function(Runtime,geometry,balance,mainSource)
  end
  local f=fixture();f.next(true)
  local dp,dn=balance.calculate(100,1,1,1000,1000,f.config)
- near(dp,500,"default fivefold collision multiplier reaches the equal-hull cap")
- near(dn,500,"NPC physics baseline stays symmetric before the enemy-only combat multiplier")
- dn=dn*2
+ near(dp,316.22776601684,"native speed-loss curve with player tuning multiplier")
+ near(dn,316.22776601684,"native speed-loss curve before enemy-only combat multiplier")
  check(#f.damage==2,"native hull contact damages both ships")
- near(f.damage[1].amount,dn,"enemy receives current balanced damage");near(f.damage[2].amount,dp,"player receives current balanced damage")
+ near(f.damage[1].amount,dn*2,"enemy receives its combat multiplier");near(f.damage[2].amount,dp,"player receives its own durability-scaled damage")
  check(f.damage[1].actor==f.enemy and not f.damage[1].byNpc,"player ram keeps kill attribution")
  check(f.damage[2].actor==f.player and f.damage[2].byNpc,"player harm uses NPC attribution")
  check((f.ramOriginal or 0)==0,"enemy contact never doubles native player damage")
@@ -127,8 +129,8 @@ return function(Runtime,geometry,balance,mainSource)
    end,self,false)
   end,f.player.collision)
   check(nativeLoss==0 and #f.damage==2,"unclassified and classified contacts cannot double player damage: "..order)
-  near(f.damage[1].amount,1000,"enemy-only multiplier is applied after the common cap: "..order)
-  near(f.damage[2].amount,500,"player damage stays at the shared baseline: "..order)
+  near(f.damage[1].amount,632.45553203368,"enemy-only multiplier follows per-ship native curve: "..order)
+  near(f.damage[2].amount,316.22776601684,"player damage follows its own native curve: "..order)
  end
  f=fixture();local nativeOrder={}
  f.match=false
@@ -146,8 +148,11 @@ return function(Runtime,geometry,balance,mainSource)
  end,f.player.collision)
  check(#nativeOrder==2 and nativeOrder[1]==1 and nativeOrder[2]==-1,"environment-only native fallbacks preserve order and normals")
  f=fixture();f.enemy.baseHull=200;f.next(true)
- near(f.damage[1].amount,200,"200-hull enemy no longer gets stuck at the old 100-point cap")
- near(f.damage[2].amount,100,"enemy bonus does not double the player's collision damage")
+ near(f.damage[1].amount,126.49110640674,"enemy multiplier applies after its own 200-point durability baseline")
+ near(f.damage[2].amount,316.22776601684,"player damage uses its own durability baseline")
+ f=fixture();f.player.baseArmor=500;f.enemy.baseArmor=100;f.next(true)
+ near(f.damage[1].amount,695.70108523704,"NPC maximum armor contributes to its damage durability baseline")
+ near(f.damage[2].amount,474.34164902526,"player maximum armor contributes to its damage durability baseline")
  f=fixture();f.player.collision.graceLeft=0.3;f.next(true)
  check(#f.damage==1 and f.damage[1].actor==f.enemy,"recent native collision grace blocks extra mod player damage while enemy still takes its hit")
  f=fixture();f.runtime.nativeUpdate(function(self)
@@ -172,6 +177,9 @@ return function(Runtime,geometry,balance,mainSource)
  f.runtime.onHit(function(_,_,_,_,_,p,e) playerReport,enemyReport=p,e end)
  f.next(true)
  check(playerReport==f.player.report and enemyReport==f.enemy.report,"runtime forwards measured losses after both native damage calls")
+ f=fixture();f.enemy.report={total=90,shield=30,armor=40,hull=20};f.next(true)
+ check(#f.impacts==1 and f.impacts[1].actor==f.enemy and f.impacts[1].report==f.enemy.report,
+  "enemy spatial impact feedback follows a measured native shield/armor/hull loss")
  f=fixture();f.player.velocity=v(10000);f.next(true)
  check(#f.damage==0 and f.runtime.statistics.teleports==1 and f.restores==1,"extreme velocity filters damage and restores state")
  f=fixture();f.onDamage=function() f.runtime.reset(true) end;f.next(true)

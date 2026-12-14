@@ -145,6 +145,7 @@ return function(Equipment)
     f.e.fire(f.original,f.devices,f.entry)
     check(f.priority==1 and f.e.state and f.e.state.phase=="charging",
         "only actual native Fire acquires the priority lease")
+    check(#f.messages==0,"device activation does not show a premature calibration message")
     check(f.e.state and f.e.state.phase=="charging","native Fire enters calibration")
     check(f.ship.autopilotTarget==nil and f.ship.DriveMs==0 and f.model.Throttle==0.4,
         "calibration leaves native guidance, throttle and inertia alone")
@@ -152,6 +153,8 @@ return function(Equipment)
     check(f.e.state.phase=="charging" and f.ship.DriveMs==0,"half-second charge cannot start early")
     f.step(0.1)
     check(f.e.state.phase=="dashing","ready native collision begins dash")
+    check(#f.messages==1 and f.messages[1]=="冲撞制导启动。",
+        "dash start shows one concise guidance-start message before impact")
     check(f.ship.autopilotTarget~=nil,"native guide is installed only when the dash starts")
     near(f.e.turnScale(function(model) return model.TurnScale end,f.model),5.0,
         "ram guidance temporarily raises the heavy-hull native turn scale")

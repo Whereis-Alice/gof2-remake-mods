@@ -25,11 +25,11 @@ function M.sanitizeConfig(config)
     if type(config) ~= "table" then config = {} end
     return {
         minSpeed = setting(config, "minSpeed", 10, 5, 50),
-        damageDivisor = setting(config, "damageDivisor", 250, 200, 1000),
-        exponent = setting(config, "exponent", 1.0, 1, 2),
-        damageMultiplier = setting(config, "damageMultiplier", 5.0, 1, 5),
-        -- The enemy-facing combat pass is tuned separately so the shared
-        -- player/NPC physics baseline remains inspectable and symmetric.
+        damageDivisor = setting(config, "damageDivisor", 500, 250, 1000),
+        exponent = setting(config, "exponent", 1.5, 1, 2),
+        damageMultiplier = setting(config, "damageMultiplier", 10.0, 1, 20),
+        -- Apply this only after the two ships' own speed-loss / durability
+        -- baselines are calculated; player counter-damage stays independent.
         enemyDamageMultiplier = setting(config, "enemyDamageMultiplier", 2.0, 1, 4),
         maxDamageFraction = setting(config, "maxDamageFraction", 0.5, 0.01, 0.5),
         referenceSize = setting(config, "referenceSize", 20, 5, 100),
@@ -48,19 +48,20 @@ local function baseHull(value)
     return value
 end
 
-local function damage(speedLoss, sharedHull, cap, config)
-    if sharedHull == 0 or cap == 0 or speedLoss <= 0 then return 0 end
+local function damage(speedLoss, effectiveHealth, config)
+    if effectiveHealth == 0 or speedLoss < 5 then return 0 end
     local fraction = (speedLoss / config.damageDivisor) ^ config.exponent * config.damageMultiplier
-    -- Clamp before multiplication: neither extreme mod HP nor a finite but
-    -- enormous speed can overflow into an unbounded damage request.
-    fraction = math.min(cap / sharedHull, fraction)
-    return math.min(cap, sharedHull * fraction)
+    -- Clamp the fraction before multiplying so extreme finite speed or HP
+    -- values cannot overflow into an unbounded damage request.
+    fraction = math.min(config.maxDamageFraction, fraction)
+    return effectiveHealth * fraction
 end
 
 -- Use the closing speed projected onto the A -> B contact normal, before
 -- either ship is pushed out. No extra booster multiplier belongs here.
--- Both structural baselines must be known; unknown weight uses 1.
-function M.calculate(relativeNormalSpeed, massA, massB, baseHullA, baseHullB, config)
+-- Each ship uses its own maximum hull + armor pool as its damage baseline.
+-- Shields stay a separate first-absorption pool, as in the native game.
+function M.calculate(relativeNormalSpeed, massA, massB, effectiveHealthA, effectiveHealthB, config)
     config = M.sanitizeConfig(config)
     if not finite(relativeNormalSpeed) or relativeNormalSpeed < config.minSpeed then
         return 0, 0
@@ -71,15 +72,10 @@ function M.calculate(relativeNormalSpeed, massA, massB, baseHullA, baseHullB, co
     -- overflowing on a finite speed near the floating point limit.
     local lossA = relativeNormalSpeed * (massB / total)
     local lossB = relativeNormalSpeed * (massA / total)
-    baseHullA, baseHullB = baseHull(baseHullA), baseHull(baseHullB)
-    if baseHullA == 0 or baseHullB == 0 then return 0, 0 end
-    local small, large = math.min(baseHullA, baseHullB), math.max(baseHullA, baseHullB)
-    -- Geometric mean, limited to twice the weaker hull. Compute the ratio
-    -- first so two huge finite hull values never need to be multiplied.
-    local sharedHull = small * math.min(2, math.sqrt(large / small))
-    local cap = small * config.maxDamageFraction
-    return damage(lossA, sharedHull, cap, config),
-        damage(lossB, sharedHull, cap, config)
+    effectiveHealthA, effectiveHealthB = baseHull(effectiveHealthA), baseHull(effectiveHealthB)
+    if effectiveHealthA == 0 or effectiveHealthB == 0 then return 0, 0 end
+    return damage(lossA, effectiveHealthA, config),
+        damage(lossB, effectiveHealthB, config)
 end
 
 local function component(vector, key, index)

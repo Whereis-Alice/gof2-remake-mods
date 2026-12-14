@@ -14,7 +14,7 @@ local mode,scene="none","Space"
 local level={}
 local player
 local counters={space=0,player=0,find=0,hull=0,measure=0,fields=0,sync=0}
-local damage,logs={},{}
+local damage,logs,sfxEvents={},{},{}
 local game={}
 local function object(o)
     if type(o)=="string" then return classes[o] end
@@ -56,6 +56,12 @@ classes["GoF2Remake.Data.Session"]={ShipIndex=7}
 local ship={index=7,armor=320}
 local db={Ship=function(_,index) check(index==7,"ship index reaches database"); return ship end}
 classes["GoF2Remake.Data.Database"]={Shared=db}
+local impactAssets={hitShield={"shield-hit"},hitArmor={"armor-hit"},hitHull={"hull-hit"}}
+classes["GoF2Remake.Flight.CombatAssets"]={
+    Load=function() return impactAssets end,
+    Pick=function(clips) return clips and clips[1] end,
+}
+classes["GoF2Remake.Flight.Sfx"]={PlayAt=function(clip,position) sfxEvents[#sfxEvents+1]={clip=clip,position=position} end}
 classes["GoF2Remake.Modding.ModShipKits"]={Armor=function(s,fallback)
     check(s==ship and fallback==0,"base hull uses ship definition"); return s.armor
 end}
@@ -94,7 +100,7 @@ local function target(hull)
     return t
 end
 local playerTarget=target(500)
-local health={Target=playerTarget,Dead=false}
+local health={Target=playerTarget,Hp=playerTarget.hitpoints,Dead=false}
 local nativeBoxes=list({{center=v(1,2,3),size=v(4,6,8)},{center=v(-1,0,-2),size=v(2,2,2)}})
 local collision={off=false,cloak={Phasing=false},mining={State="Idle"},docking={Busy=false},hullBoxes=nativeBoxes}
 player={isActiveAndEnabled=true,externalControl=false,inputLocked=false,
@@ -139,6 +145,7 @@ check(pose.shapes[1].half.x==4 and pose.shapes[1].half.y==9 and pose.shapes[1].h
 check(pose.position.x==10 and pose.baseHull==320,"root movement and bare hull separated")
 playerTarget.hitpoints.maxArmor=99999; playerTarget.hitpoints.maxShield=999999
 check(A.baseHull(pa)==320,"defense equipment does not grow collision reference")
+check(A.baseArmor(pa)==99999,"player maximum armor is read separately from shield")
 A.pose(pa); check(counters.hull==0,"player geometry cache reused")
 local a1,a2,a3=A.npc(npc1),A.npc(npc2),A.npc(npc3)
 check(a1.model==m1 and a1.spec.ship==44,"private NPC model via explicit field")
@@ -162,6 +169,16 @@ check(p2 and counters.hull==2,"deferred template builds next frame")
 check(p2.shapes[1].center.x==202 and p2.shapes[1].half.x==4,"different scales cached separately")
 t1.hitpoints.hull=1; t1.hitpoints.maxArmor=50000; t1.hitpoints.maxShield=90000
 check(A.baseHull(a1)==700,"NPC maximum hull reference stable")
+check(A.baseArmor(a1)==50000,"NPC maximum armor is read separately from shield")
+local soundsBefore=#sfxEvents
+check(A.ramImpact(a1,{total=5,shield=5,armor=0,hull=0}) and sfxEvents[#sfxEvents].clip=="shield-hit",
+    "enemy shield damage plays the original shield impact sound in space")
+check(A.ramImpact(a1,{total=5,shield=0,armor=5,hull=0}) and sfxEvents[#sfxEvents].clip=="armor-hit",
+    "enemy armor damage plays the original armor impact sound in space")
+check(A.ramImpact(a1,{total=5,shield=0,armor=0,hull=5}) and sfxEvents[#sfxEvents].clip=="hull-hit",
+    "enemy hull damage plays the original hull impact sound in space")
+check(not A.ramImpact(a1,{total=0,shield=0,armor=0,hull=0}) and #sfxEvents==soundsBefore+3,
+    "no enemy impact sound plays when native pools report no actual damage")
 local probe=A.probe(a1)
 check(probe and probe.position.x==100 and probe.radius>0,"cheap probe needs no new geometry")
 check(A.near(a1,pa,{activeRangeMeters=500}),"near radius considered")

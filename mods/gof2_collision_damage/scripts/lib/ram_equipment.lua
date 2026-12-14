@@ -329,7 +329,8 @@ function M.new(game,A,R,specs)
             s.aim=clr(s.lastAim)
             ownedSound(devices,entry,spec)
             E.statistics.started=E.statistics.started+1
-            notice("冲撞器校准中……再次按装置键可取消。")
+            -- The requested pre-hit cue is a single concise line after the
+            -- 0.5 s calibration, when guided propulsion actually takes over.
         end)
         if not ok then
             warn(err)

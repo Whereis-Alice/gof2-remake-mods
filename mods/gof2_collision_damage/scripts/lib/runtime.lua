@@ -85,17 +85,16 @@ function M.new(A,config,unused,balance)
         end
         local n=mul(normal,-1)
         local speed=math.max(0,dot(sub(pv,nv),n))
-        local playerHull=A.baseHull(player)
-        local enemyHull=A.baseHull(a)
-        local dp,dn=balance.calculate(speed,weight(player),weight(a),playerHull,enemyHull,R.config)
-        -- Keep the shared baseline and player risk unchanged. The requested
-        -- enemy-side tuning is applied after the baseline cap so a small NPC
-        -- no longer makes every ram appear stuck at ~100 damage. Do not ask
-        -- for more than one full enemy structural baseline in one contact.
+        local playerHealth=A.baseHull(player)+A.baseArmor(player)
+        local enemyHealth=A.baseHull(a)+A.baseArmor(a)
+        local dp,dn=balance.calculate(speed,weight(player),weight(a),playerHealth,enemyHealth,R.config)
+        -- Both ships use the native game's nonlinear speed-loss curve and
+        -- their own hull + armor durability. Enemy damage keeps the previously
+        -- requested twofold offensive bonus, capped at that ship's own total.
         local enemyMultiplier=R.config.enemyDamageMultiplier
         if not finite(enemyMultiplier) then enemyMultiplier=2 end
         dn=dn*math.max(1,math.min(4,enemyMultiplier))
-        if finite(enemyHull) and enemyHull>0 then dn=math.min(enemyHull,dn) end
+        if finite(enemyHealth) and enemyHealth>0 then dn=math.min(enemyHealth,dn) end
         -- Native grace is per player, while pair latching is per enemy. Honor
         -- it before applying our player-side request as well: a previous
         -- native fallback or a second ship must not bypass the same grace.
@@ -110,7 +109,10 @@ function M.new(A,config,unused,balance)
         local byNpc=math.max(0,-dot(nv,n))>math.max(0,dot(pv,n))+1
         local enemyReport,playerReport
         if dp<1 then playerReport={shield=0,armor=0,hull=0,total=0} end
-        if dn>=1 then enemyReport=A.damage(a,dn,byNpc,n) end
+        if dn>=1 then
+            enemyReport=A.damage(a,dn,byNpc,n)
+            if type(enemyReport)=="table" and A.ramImpact then pcall(A.ramImpact,a,enemyReport) end
+        end
         if R.generation~=epoch or not A.playerAllowed(player) then return true end
         if dp>=1 then playerReport=A.damage(player,dp,true,normal) end
         if R.generation~=epoch then return true end

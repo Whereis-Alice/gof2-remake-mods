@@ -1,9 +1,9 @@
 {
   "enabled": true,
   "minSpeed": 10,
-  "damageDivisor": 250,
-  "exponent": 1.0,
-  "damageMultiplier": 5.0,
+  "damageDivisor": 500,
+  "exponent": 1.5,
+  "damageMultiplier": 10.0,
   "enemyDamageMultiplier": 2.0,
   "maxDamageFraction": 0.5,
   "referenceSize": 20,

@@ -1,0 +1,80 @@
+-- GoF2 Re 撞击伤害计算显示 1.0.0.
+local diagnostics = require("lib.diagnostics")
+local eventName = "gof2_collision_damage:manual_hit_v1"
+local label, mountedRoot, pendingText
+local remaining, retry = 0, 0
+
+local function detach()
+    if label then pcall(game.call,label,"RemoveFromHierarchy") end
+    label, mountedRoot = nil, nil
+end
+
+local function mount()
+    if not pendingText or game.scene() ~= "Space" then return false end
+    local ok, hud = pcall(game.findOne,"FlightHud")
+    if not ok or not hud then return false end
+    local found, root = pcall(game.field,hud,"root")
+    if not found or not root then return false end
+    if not label then label = Label.__new(pendingText) end
+    if mountedRoot ~= root then
+        if mountedRoot then pcall(game.call,label,"RemoveFromHierarchy") end
+        local added = pcall(function() root:Add(label) end)
+        if not added then return false end
+        mountedRoot = root
+        game.style(label, {
+            position="absolute", top=52, left=24, width=760,
+            color="#ffffff", fontSize=14,
+            backgroundColor="#17212b", paddingTop=10, paddingBottom=10,
+            paddingLeft=12, paddingRight=12,
+        })
+    end
+    label.text = pendingText
+    return true
+end
+
+game.on(eventName,function(...)
+    local ok,text = pcall(diagnostics.format,{...})
+    if not ok then
+        pcall(game.log,"GoF2 Re 撞击伤害计算显示",tostring(text))
+        return
+    end
+    pendingText = text
+    remaining, retry = 9, 0
+    pcall(mount)
+end)
+
+game.on("space",function()
+    if remaining > 0 then pcall(mount) end
+end)
+
+game.on("scene",function(scene)
+    if scene ~= "Space" then
+        detach()
+        pendingText = nil
+        remaining, retry = 0, 0
+    elseif remaining > 0 then
+        pcall(mount)
+    end
+end)
+
+game.on("update",function(dt)
+    if remaining <= 0 then return end
+    if type(dt)=="number" and dt>0 then remaining=remaining-dt end
+    if remaining <= 0 then
+        detach()
+        pendingText = nil
+        remaining, retry = 0, 0
+        return
+    end
+    retry = retry - (type(dt)=="number" and math.max(0,dt) or 0)
+    if retry <= 0 then
+        retry = 0.25
+        if not mountedRoot then pcall(mount) end
+    end
+end)
+
+game.on("stop",function()
+    detach()
+    pendingText = nil
+    remaining, retry = 0, 0
+end)

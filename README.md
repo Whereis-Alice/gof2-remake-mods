@@ -4,6 +4,7 @@
 
 | 模组 | 版本 | 功能 | 下载与说明 |
 | --- | --- | --- | --- |
+| GoF2 Re 撞击伤害计算显示 | 1.0.0 | 新增只读 HUD，在手动撞击后显示完整伤害公式、双方实际提交值与护盾／装甲／船体实损。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/raw/refs/heads/main/mods/gof2_collision_damage_display/GoF2%20Re%20%E6%92%9E%E5%87%BB%E4%BC%A4%E5%AE%B3%E8%AE%A1%E7%AE%97%E6%98%BE%E7%A4%BA%201.0.0.zip) · [使用说明](mods/gof2_collision_damage_display/README.md) · [Release](https://github.com/Whereis-Alice/gof2-remake-mods/releases/tag/v1.39.0) |
 | GoF2 Re 滚轮自由镜头 | 1.0.2 | 鼠标滚轮平滑调整追踪镜头。1.0.2增加以原版舰船网格和贴图离线渲染的统一系列封面。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/raw/refs/heads/main/mods/gof2_mousewheel_camera/GoF2%20Re%20%E6%BB%9A%E8%BD%AE%E8%87%AA%E7%94%B1%E9%95%9C%E5%A4%B4%201.0.2.zip) · [使用说明](mods/gof2_mousewheel_camera/README.md) · [Release](https://github.com/Whereis-Alice/gof2-remake-mods/releases/tag/v1.18.0) |
 | GoF2 Re 冲撞作战系统 | 1.2.3 | 1.2.3 保持现有碰撞伤害公式，新增手动撞击诊断数据接口供计算显示模组读取。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/raw/refs/heads/main/mods/gof2_collision_damage/GoF2%20Re%20%E5%86%B2%E6%92%9E%E4%BD%9C%E6%88%98%E7%B3%BB%E7%BB%9F%201.2.3.zip) · [使用说明](mods/gof2_collision_damage/README.md) · [Release](https://github.com/Whereis-Alice/gof2-remake-mods/releases/tag/v1.38.0) |
 | GoF2 Re 星际点唱机 | 1.4.0 | 在卡莫酒吧和飞行中点歌。收录 35 首内置原声，可登记多个原位曲库文件夹，也可复制单曲到模组。 | [下载 ZIP](https://github.com/Whereis-Alice/gof2-remake-mods/releases/download/v1.20.0/GoF2.Re.1.4.0.zip) · [使用说明](mods/gof2_kaamo_music/README.md) · [Release](https://github.com/Whereis-Alice/gof2-remake-mods/releases/tag/v1.20.0) |

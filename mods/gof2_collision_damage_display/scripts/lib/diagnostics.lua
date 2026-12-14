@@ -1,0 +1,100 @@
+-- Read-only reconstruction of gof2_collision_damage's manual-hit formula.
+local M = {}
+
+local function finite(value)
+    return type(value) == "number" and value == value
+        and value ~= math.huge and value ~= -math.huge
+end
+
+local function num(value)
+    if not finite(value) then return 0 end
+    return value
+end
+
+local function cleanLoss(value)
+    if not finite(value) or value < 0 then return "未读取" end
+    return string.format("%.0f", value)
+end
+
+local function side(speed, ownMass, otherMass, health, delta, minSpeed, divisor, exponent,
+    multiplier, capFraction, finalMultiplier)
+    local expectedDelta = speed * otherMass / math.max(0.000001, ownMass + otherMass)
+    local base = 0
+    if speed >= minSpeed and delta >= 5 and health > 0 then
+        base = math.min(health * capFraction,
+            health * multiplier * (delta / divisor) ^ exponent)
+    end
+    return {
+        expectedDelta = expectedDelta,
+        base = base,
+        requested = math.min(health, base * finalMultiplier),
+    }
+end
+
+-- Values are fixed-order scalar fields emitted by core mod 1.2.3:
+-- speed, playerMass, enemyMass, playerH, enemyH, playerDv, enemyDv,
+-- minSpeed, divisor, exponent, damageMultiplier, baseCapFraction,
+-- finalMultiplier, playerFormulaRequest, enemyFormulaRequest,
+-- playerSubmitted, enemySubmitted, playerProtected,
+-- playerShield, playerArmor, playerHull, enemyShield, enemyArmor, enemyHull.
+function M.calculate(values)
+    if type(values) ~= "table" then values = {} end
+    local speed = math.max(0, num(values[1]))
+    local playerMass = math.max(0.000001, num(values[2]))
+    local enemyMass = math.max(0.000001, num(values[3]))
+    local playerH, enemyH = math.max(0, num(values[4])), math.max(0, num(values[5]))
+    local playerDv, enemyDv = math.max(0, num(values[6])), math.max(0, num(values[7]))
+    local minSpeed = math.max(0, num(values[8]))
+    local divisor = math.max(0.000001, num(values[9]))
+    local exponent = math.max(0, num(values[10]))
+    local multiplier = math.max(0, num(values[11]))
+    local capFraction = math.max(0, num(values[12]))
+    local finalMultiplier = math.max(0, num(values[13]))
+    local player = side(speed, playerMass, enemyMass, playerH, playerDv,
+        minSpeed, divisor, exponent, multiplier, capFraction, finalMultiplier)
+    local enemy = side(speed, enemyMass, playerMass, enemyH, enemyDv,
+        minSpeed, divisor, exponent, multiplier, capFraction, finalMultiplier)
+    return {
+        speed=speed, playerMass=playerMass, enemyMass=enemyMass,
+        playerH=playerH, enemyH=enemyH, playerDv=playerDv, enemyDv=enemyDv,
+        minSpeed=minSpeed, divisor=divisor, exponent=exponent,
+        multiplier=multiplier, capFraction=capFraction, finalMultiplier=finalMultiplier,
+        player=player, enemy=enemy,
+        playerFormulaRequest=num(values[14]), enemyFormulaRequest=num(values[15]),
+        playerSubmitted=num(values[16]), enemySubmitted=num(values[17]),
+        playerProtected=values[18] == true,
+        playerLoss={shield=values[19],armor=values[20],hull=values[21]},
+        enemyLoss={shield=values[22],armor=values[23],hull=values[24]},
+    }
+end
+
+local function close(a,b)
+    return math.abs(a-b) <= 0.01 * math.max(1, math.abs(b))
+end
+
+function M.format(values)
+    local d = M.calculate(values)
+    local p, e = d.player, d.enemy
+    local playerActual = d.playerProtected and 0 or p.requested >= 1 and p.requested or 0
+    local enemyActual = e.requested >= 1 and e.requested or 0
+    local validation = close(playerActual,d.playerSubmitted) and close(enemyActual,d.enemySubmitted)
+        and close(p.expectedDelta,d.playerDv) and close(e.expectedDelta,d.enemyDv)
+    local protection = d.playerProtected and "；玩家处于原生保护期" or ""
+    local text = table.concat({
+        "手动撞击伤害计算",
+        string.format("法向接近速度 v = %.1f m/s（总阈值 %.1f；单侧 Δv 阈值 5.0）", d.speed, d.minSpeed),
+        string.format("体型权重：玩家 mP = %.2f，敌舰 mE = %.2f", d.playerMass, d.enemyMass),
+        string.format("速度损失：ΔvP = v×mE/(mP+mE) = %.2f；ΔvE = v×mP/(mP+mE) = %.2f m/s", d.playerDv, d.enemyDv),
+        string.format("有效耐久 H = 最大船体＋最大装甲：玩家 %.0f，敌舰 %.0f", d.playerH, d.enemyH),
+        string.format("基础伤害 B = min(H×%.2f, H×%.2f×(Δv/%.0f)^%.2f)；Δv低于5或v低于阈值则B=0", d.capFraction, d.multiplier, d.divisor, d.exponent),
+        string.format("最终请求 D = min(H, B×%.2f)：公式 玩家 %.1f / 敌舰 %.1f；实际提交 %.1f / %.1f%s", d.finalMultiplier, p.requested, e.requested, d.playerSubmitted, d.enemySubmitted, protection),
+        "单侧请求低于1时不调用伤害接口，实际提交为0。",
+        string.format("玩家实损：盾 %s / 甲 %s / 船体 %s", cleanLoss(d.playerLoss.shield), cleanLoss(d.playerLoss.armor), cleanLoss(d.playerLoss.hull)),
+        string.format("敌舰实损：盾 %s / 甲 %s / 船体 %s", cleanLoss(d.enemyLoss.shield), cleanLoss(d.enemyLoss.armor), cleanLoss(d.enemyLoss.hull)),
+        validation and "公式复核：通过" or "公式复核：出现差异，请保留截图并检查模组版本",
+        "护盾不进入伤害公式；原生血池按护盾→装甲→船体吸收。",
+    }, "\n")
+    return text, d, validation
+end
+
+return M

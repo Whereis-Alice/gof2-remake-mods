@@ -1,4 +1,4 @@
--- GoF2 Re 撞击伤害计算显示 1.0.0.
+-- GoF2 Re 撞击伤害计算显示 1.0.1.
 local diagnostics = require("lib.diagnostics")
 local eventName = "gof2_collision_damage:manual_hit_v1"
 local label, mountedRoot, pendingText
@@ -16,8 +16,8 @@ local function mount()
     local found, root = pcall(game.field,hud,"root")
     if not found or not root then return false end
     if not label then label = Label.__new(pendingText) end
-    if mountedRoot ~= root then
-        if mountedRoot then pcall(game.call,label,"RemoveFromHierarchy") end
+    if mountedRoot ~= root or label.parent ~= root then
+        if label.parent then pcall(game.call,label,"RemoveFromHierarchy") end
         local added = pcall(function() root:Add(label) end)
         if not added then return false end
         mountedRoot = root

@@ -1,13 +1,13 @@
 {
   "id": "gof2_collision_damage_display",
   "name": "GoF2 Re 撞击伤害计算显示",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "狐狸",
   "description": {
-    "zh": "为手动舰体撞击显示法向速度、体型权重、速度损失、完整伤害公式、双方提交值和实际护盾／装甲／船体损失。只读，不改变碰撞伤害。",
-    "en": "Displays manual hull-impact speed, gameplay weights, velocity losses, the full damage formula, both submitted amounts and actual shield, armor and hull losses. Read-only; it does not change collision damage."
+    "zh": "在右下角半透明面板中优先显示手动撞击的双方最终实损，紧接着列出撞前护盾、装甲、船体当前值／上限和飞行速度，下方保留完整公式与复核。只读，不改变碰撞伤害。",
+    "en": "A translucent bottom-right HUD shows each side's actual manual-impact damage first, followed by pre-impact shield, armor and hull current/maximum values and individual flight speeds. Full formula checks appear below. Read-only; it does not change collision damage."
   },
   "dependencies": [
-    "gof2_collision_damage>=1.2.3"
+    "gof2_collision_damage>=1.2.4"
   ]
 }

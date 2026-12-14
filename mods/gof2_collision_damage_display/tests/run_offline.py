@@ -19,8 +19,8 @@ def main() -> None:
     manifest = json.loads((root / "mod.json").read_text(encoding="utf-8-sig"))
     assert manifest["id"] == "gof2_collision_damage_display"
     assert manifest["name"] == "GoF2 Re 撞击伤害计算显示"
-    assert manifest["version"] == "1.0.2"
-    assert "gof2_collision_damage>=1.2.3" in manifest["dependencies"]
+    assert manifest["version"] == "1.0.3"
+    assert "gof2_collision_damage>=1.2.4" in manifest["dependencies"]
 
     lua = LuaRuntime(unpack_returned_tuples=True)
     loaded = lua.globals().package.loaded

@@ -16,6 +16,13 @@ local function cleanLoss(value)
     return string.format("%.0f", value)
 end
 
+local function lossTotal(loss)
+    if not finite(loss.shield) or loss.shield < 0
+        or not finite(loss.armor) or loss.armor < 0
+        or not finite(loss.hull) or loss.hull < 0 then return nil end
+    return loss.shield + loss.armor + loss.hull
+end
+
 local function side(speed, ownMass, otherMass, health, delta, minSpeed, divisor, exponent,
     multiplier, capFraction, finalMultiplier, damageEnabled)
     local expectedDelta = speed * otherMass / math.max(0.000001, ownMass + otherMass)
@@ -37,6 +44,8 @@ end
 -- finalMultiplier, playerFormulaRequest, enemyFormulaRequest,
 -- playerSubmitted, enemySubmitted, playerProtected,
 -- playerShield, playerArmor, playerHull, enemyShield, enemyArmor, enemyHull.
+-- Core 1.2.4 appends (per side, player first): pre-impact shield/maxShield,
+-- armor/maxArmor, hull/maxHull, and flight speed in m/s. First 24 unchanged.
 function M.calculate(values)
     if type(values) ~= "table" then values = {} end
     local speed = math.max(0, num(values[1]))
@@ -66,7 +75,30 @@ function M.calculate(values)
         playerProtected=values[18] == true,
         playerLoss={shield=values[19],armor=values[20],hull=values[21]},
         enemyLoss={shield=values[22],armor=values[23],hull=values[24]},
+        playerConfig={shield=values[25],maxShield=values[26],armor=values[27],maxArmor=values[28],
+            hull=values[29],maxHull=values[30],speed=values[31]},
+        enemyConfig={shield=values[32],maxShield=values[33],armor=values[34],maxArmor=values[35],
+            hull=values[36],maxHull=values[37],speed=values[38]},
     }
+end
+
+function M.summary(d)
+    if type(d) ~= "table" then return "本次最终伤害：玩家 未读取 / 敌舰 未读取" end
+    local playerTotal, enemyTotal = lossTotal(d.playerLoss), lossTotal(d.enemyLoss)
+    local playerText = playerTotal and string.format("%.0f", playerTotal) or "未读取"
+    local enemyText = enemyTotal and string.format("%.0f", enemyTotal) or "未读取"
+    return string.format("本次最终伤害（实损）：玩家 %s / 敌舰 %s",playerText,enemyText)
+end
+
+function M.configuration(d)
+    local function row(name,c)
+        c=c or {}
+        local speed=finite(c.speed) and c.speed>=0 and string.format("%.1f m/s",c.speed) or "未读取"
+        return string.format("%s撞前：护盾 %s/%s　装甲 %s/%s　船体 %s/%s　速度 %s",
+            name,cleanLoss(c.shield),cleanLoss(c.maxShield),cleanLoss(c.armor),cleanLoss(c.maxArmor),
+            cleanLoss(c.hull),cleanLoss(c.maxHull),speed)
+    end
+    return row("玩家",d.playerConfig).."\n"..row("敌舰",d.enemyConfig)
 end
 
 local function close(a,b)

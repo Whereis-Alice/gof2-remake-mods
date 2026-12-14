@@ -1,39 +1,61 @@
--- GoF2 Re 撞击伤害计算显示 1.0.2.
+-- GoF2 Re 撞击伤害计算显示 1.0.3.
 local diagnostics = require("lib.diagnostics")
 local eventName = "gof2_collision_damage:manual_hit_v1"
-local label, mountedRoot, pendingText
+local panel, summaryLabel, configLabel, detailLabel, mountedRoot, pendingSummary, pendingConfig, pendingDetails
 local remaining, retry = 0, 0
 local warned = false
 
 local function detach()
-    if label then pcall(game.call,label,"RemoveFromHierarchy") end
-    label, mountedRoot = nil, nil
+    if panel then pcall(game.call,panel,"RemoveFromHierarchy") end
+    panel, summaryLabel, configLabel, detailLabel, mountedRoot = nil, nil, nil, nil, nil
 end
 
 local function mount()
-    if not pendingText or game.scene() ~= "Space" then return false end
+    if not pendingSummary or game.scene() ~= "Space" then return false end
     local ok, hud = pcall(game.findOne,"FlightHud")
     if not ok or not hud then return false end
     local found, root = pcall(game.field,hud,"root")
     if not found or not root then return false end
-    if not label then
-        label = Label.__new(pendingText)
-        -- PickingMode.Ignore is a public Unity enum; this label is read-only.
-        pcall(function() label.pickingMode=game.field("UnityEngine.UIElements.PickingMode","Ignore") end)
+    if not panel then
+        panel = VisualElement.__new()
+        summaryLabel = Label.__new(pendingSummary)
+        configLabel = Label.__new(pendingConfig or "")
+        detailLabel = Label.__new(pendingDetails or "")
+        panel:Add(summaryLabel)
+        panel:Add(configLabel)
+        panel:Add(detailLabel)
+        -- This is a read-only panel and must not capture flight controls.
+        local ok,ignore = pcall(game.field,"UnityEngine.UIElements.PickingMode","Ignore")
+        if ok then
+            pcall(function() panel.pickingMode=ignore end)
+            pcall(function() summaryLabel.pickingMode=ignore end)
+            pcall(function() configLabel.pickingMode=ignore end)
+            pcall(function() detailLabel.pickingMode=ignore end)
+        end
     end
-    if mountedRoot ~= root or label.parent ~= root then
-        if label.parent then pcall(game.call,label,"RemoveFromHierarchy") end
-        local added = pcall(function() root:Add(label) end)
+    if mountedRoot ~= root or panel.parent ~= root then
+        if panel.parent then pcall(game.call,panel,"RemoveFromHierarchy") end
+        local added = pcall(function() root:Add(panel) end)
         if not added then return false end
-        game.style(label, {
-            position="absolute", top=52, left=24, width=800, maxWidth="90%",
-            whiteSpace="normal", color="#ffffff", fontSize=16,
-            backgroundColor="#17212b", paddingTop=10, paddingBottom=10,
-            paddingLeft=12, paddingRight=12,
+        game.style(panel, {
+            position="absolute", right=24, bottom=24, width=800, maxWidth="90%",
+            backgroundColor="#17212B99", paddingTop=12, paddingBottom=12,
+            paddingLeft=14, paddingRight=14,
+        })
+        game.style(summaryLabel, {
+            whiteSpace="normal", color="#ffd28c", fontSize=20, marginBottom=6,
+        })
+        game.style(configLabel, {
+            whiteSpace="normal", color="#bce6ff", fontSize=16, marginBottom=10,
+        })
+        game.style(detailLabel, {
+            whiteSpace="normal", color="#ffffff", fontSize=14,
         })
         mountedRoot = root
     end
-    label.text = pendingText
+    summaryLabel.text = pendingSummary
+    configLabel.text = pendingConfig or ""
+    detailLabel.text = pendingDetails or ""
     return true
 end
 
@@ -46,12 +68,14 @@ local function safeMount()
 end
 
 game.on(eventName,function(...)
-    local ok,text = pcall(diagnostics.format,{...})
+    local ok,text,detail = pcall(diagnostics.format,{...})
     if not ok then
         pcall(game.log,"GoF2 Re 撞击伤害计算显示",tostring(text))
         return
     end
-    pendingText = text
+    pendingSummary = diagnostics.summary(detail)
+    pendingConfig = diagnostics.configuration(detail)
+    pendingDetails = text
     remaining, retry = 9, 0
     safeMount()
 end)
@@ -63,7 +87,7 @@ end)
 game.on("scene",function(scene)
     if scene ~= "Space" then
         detach()
-        pendingText = nil
+        pendingSummary, pendingConfig, pendingDetails = nil, nil, nil
         remaining, retry = 0, 0
     elseif remaining > 0 then
         safeMount()
@@ -75,7 +99,7 @@ game.on("update",function(dt)
     if type(dt)=="number" and dt>0 then remaining=remaining-dt end
     if remaining <= 0 then
         detach()
-        pendingText = nil
+        pendingSummary, pendingConfig, pendingDetails = nil, nil, nil
         remaining, retry = 0, 0
         return
     end
@@ -88,6 +112,6 @@ end)
 
 game.on("stop",function()
     detach()
-    pendingText = nil
+    pendingSummary, pendingConfig, pendingDetails = nil, nil, nil
     remaining, retry = 0, 0
 end)

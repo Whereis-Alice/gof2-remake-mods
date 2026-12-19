@@ -282,6 +282,36 @@ return function(Runtime,geometry,balance,mainSource)
  check(#f.damage==0 and #f.events==1,"recognized low-speed contact is visible even when formula damage is zero")
  near(f.events[1].args[1],5,"zero-damage event still contains the measured contact speed")
  near(f.events[1].args[16],0,"sub-point damage is reported as no submitted request")
+ for i=1,10 do f.next(true) end
+ check(#f.damage==0 and #f.events==1,"a continuous brush does not flood the diagnostic overlay")
+ f.player.velocity=v(180);f.next(true)
+ check(#f.damage==2 and #f.events==2,"a low-speed brush leaves the next damaging contact eligible")
+ for i=1,12 do f.next(true) end
+ check(#f.damage==2 and f.graceCalls==1,"a settled impact still latches while the ships remain touching")
+ f=fixture()
+ f.runtime.nativeUpdate(function(self)
+  f.runtime.checkHulls(function(object)
+   f.runtime.ram(function() error("wing fell through") end,object,v(0,-1))
+   f.ram(object)
+   f.ram(object)
+  end,self,false)
+ end,f.player.collision)
+ check(#f.damage==2 and f.graceCalls==1 and #f.events==2,"wing graze and nose strike in a single frame settle once")
+ near(f.events[2].args[1],100,"the closing normal is used instead of the first tangential normal")
+ f=fixture();local fxCalls=0
+ f.enemy.report={total=90,shield=30,armor=40,hull=20}
+ f.runtime.feedback={impact=function(a,e,p,pr,speed,n)
+  fxCalls=fxCalls+1
+  check(#f.damage==2 and e==f.enemy.report and p==f.player,"feedback runs after both damage calls")
+  check(speed==100 and n.x==1,"one impact receives the measured speed and contact direction")
+  return true
+ end}
+ f.next(true);f.next(true)
+ check(fxCalls==1 and not f.impacts and #f.damage==2,"custom impact plays once without stock duplication")
+ f=fixture();f.enemy.report={total=60,shield=60,armor=0,hull=0}
+ f.runtime.feedback={impact=function() error("optional audio unavailable") end}
+ f.next(true)
+ check(#f.damage==2 and #f.impacts==1 and #f.events==1 and f.restores==1,"optional FX failure cannot interrupt settlement, restoration or HUD")
  f=fixture();f.runtime.setGuidedContactClassifier(function() return true end);f.next(true)
  check(#f.events==0,"guided equipment contact is excluded from manual-only diagnostics")
  f=fixture();f.enemy.report={total=90,shield=30,armor=40,hull=20};f.next(true)

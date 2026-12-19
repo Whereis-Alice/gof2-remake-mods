@@ -7,24 +7,33 @@
       "en": "Inertial Guidance Ram I"
     },
     "description": {
-      "zh": "将目标锁定数据接入常规推进回路，以电容脉冲执行追踪冲撞。约0.5秒校准后开始制导，基准冲刺速度360米/秒，最大制导距离800米；可在有效距离内近距离启动。总运行窗口15秒，含校准，结束后20秒重新充能。可与普通加速器同时装备，撞击由舰体、护盾和装甲承担。该系列及其它同类牵引设备只能装备一件。",
-      "en": "Links target-lock data to conventional propulsion for a guided ramming burst. Starts guidance after about 0.5 seconds of calibration, with a baseline speed of 360 m/s and a maximum guidance range of 800 m; it can be activated at close range. Its 15-second total run includes calibration; it recharges for 20 seconds afterward. Works alongside a normal booster; the hull, shield and armor absorb the impact. Only one device of this series or the same hook-device type can be mounted."
+      "zh": "电容脉冲接入主推进器，利用火控锁定数据预判交会点。锁定敌舰后启动，0.5秒校准期间可手动飞行。启动距离2400米，直线基准速度360米/秒，大角度转向时自动减速。含校准运行15秒，命中或再次使用后冷却20秒。双方均承担撞击伤害。可与普通加速器共存，与牵引钩共用设备类型。",
+      "en": "A pulsed capacitor links target tracking to the main drive. Lock a hostile and activate within 2400 m. Manual control during the 0.5 s calibration. Straight-line baseline 360 m/s, reduced for tight turns. Runs up to 15 s including calibration. Impact or another press starts a 20 s cooldown. Both ships take impact damage. Compatible with boosters but shares the hook device slot."
     },
     "techLevel": 4,
     "occurrence": 35,
     "stock": 1,
-    "price": [45000, 49500],
+    "price": [
+      45000,
+      49500
+    ],
     "defaultEconomy": {
-      "price": [45000, 49500]
+      "price": [
+        45000,
+        49500
+      ]
     },
     "alwaysSoldAt": 20,
-    "icon": "gof2:item_071",
+    "icon": "icons/ram_1.png",
     "stats": {
       "cabinSize": 0,
       "device": 16,
       "deviceCooldownMs": 20000,
       "deviceDurationMs": 15000,
-      "deviceRadius": 16000
+      "deviceRadius": 48000
+    },
+    "fx": {
+      "rite": "fx/ram.json"
     }
   },
   {
@@ -35,24 +44,30 @@
       "en": "Inertial Guidance Ram II"
     },
     "description": {
-      "zh": "升级预测制导回路，在更长接近距离内持续修正目标航迹。约0.5秒校准后开始制导，基准冲刺速度450米/秒，最大制导距离1200米；可在有效距离内近距离启动。总运行窗口20秒，含校准，结束后15秒重新充能。可与普通加速器同时装备，较高速度也会增加自身承受的碰撞风险。该系列及其它同类牵引设备只能装备一件。",
-      "en": "An improved prediction circuit sustains guidance over a longer approach. Starts guidance after about 0.5 seconds of calibration, with a baseline speed of 450 m/s and a maximum guidance range of 1200 m; it can be activated at close range. Its 20-second total run includes calibration; it recharges for 15 seconds afterward. Works alongside a normal booster; the higher speed increases your own collision risk. Only one device of this series or the same hook-device type can be mounted."
+      "zh": "双环电容驱动矢量喷口，能更快切入横飞敌舰的前方。锁定敌舰后启动，0.5秒校准期间可手动飞行。启动距离3600米，直线基准速度450米/秒，大角度转向时自动减速。含校准运行20秒，命中或再次使用后冷却15秒。双方均承担撞击伤害。可与普通加速器共存，与牵引钩共用设备类型。",
+      "en": "Twin capacitor rings steer the thrust vector to cut off crossing ships. Lock a hostile and activate within 3600 m. Manual control during the 0.5 s calibration. Straight-line baseline 450 m/s, reduced for tight turns. Runs up to 20 s including calibration. Impact or another press starts a 15 s cooldown. Both ships take impact damage. Compatible with boosters but shares the hook device slot."
     },
     "techLevel": 6,
     "occurrence": 20,
     "stock": 1,
-    "price": [135000, 148500],
+    "price": [
+      135000,
+      148500
+    ],
     "defaultEconomy": {
-      "price": [135000, 148500]
+      "price": [
+        135000,
+        148500
+      ]
     },
     "alwaysSoldAt": 0,
-    "icon": "gof2:item_073",
+    "icon": "icons/ram_2.png",
     "stats": {
       "cabinSize": 0,
       "device": 16,
       "deviceCooldownMs": 15000,
       "deviceDurationMs": 20000,
-      "deviceRadius": 24000
+      "deviceRadius": 72000
     }
   },
   {
@@ -63,24 +78,30 @@
       "en": "Inertial Guidance Ram III"
     },
     "description": {
-      "zh": "更大的脉冲电容与高速航迹更新维持更长的截击窗口。约0.5秒校准后开始制导，基准冲刺速度540米/秒，最大制导距离1600米；可在有效距离内近距离启动。总运行窗口25秒，含校准，结束后10秒重新充能。可与普通加速器同时装备，舰船自身的操纵能力与结构强度仍决定冲撞表现。该系列及其它同类牵引设备只能装备其中一件。",
-      "en": "A larger pulse capacitor and rapid trajectory updates sustain a longer interception window. Starts guidance after about 0.5 seconds of calibration, with a baseline speed of 540 m/s and a maximum guidance range of 1600 m; it can be activated at close range. Its 25-second total run includes calibration; it recharges for 10 seconds afterward. Works alongside a normal booster; the ship's handling and structural strength determine its ramming performance. Only one device of this series or the same hook-device type can be mounted."
+      "zh": "三环电容缩短转向响应时间，适合长距离追击高速敌舰。锁定敌舰后启动，0.5秒校准期间可手动飞行。启动距离4800米，直线基准速度540米/秒，大角度转向时自动减速。含校准运行25秒，命中或再次使用后冷却10秒。双方均承担撞击伤害。可与普通加速器共存，与牵引钩共用设备类型。",
+      "en": "Three capacitor rings deliver quicker turns and longer pursuit against fast ships. Lock a hostile and activate within 4800 m. Manual control during the 0.5 s calibration. Straight-line baseline 540 m/s, reduced for tight turns. Runs up to 25 s including calibration. Impact or another press starts a 10 s cooldown. Both ships take impact damage. Compatible with boosters but shares the hook device slot."
     },
     "techLevel": 8,
     "occurrence": 10,
     "stock": 1,
-    "price": [360000, 396000],
+    "price": [
+      360000,
+      396000
+    ],
     "defaultEconomy": {
-      "price": [360000, 396000]
+      "price": [
+        360000,
+        396000
+      ]
     },
     "alwaysSoldAt": 10,
-    "icon": "gof2:item_195",
+    "icon": "icons/ram_3.png",
     "stats": {
       "cabinSize": 0,
       "device": 16,
       "deviceCooldownMs": 10000,
       "deviceDurationMs": 25000,
-      "deviceRadius": 32000
+      "deviceRadius": 96000
     }
   }
 ]

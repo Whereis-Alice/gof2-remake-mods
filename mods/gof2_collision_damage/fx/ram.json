@@ -1,0 +1,1004 @@
+{
+  "start": {
+    "emitters": [
+      {
+        "image": "fx/coil.png",
+        "color": [
+          0.38,
+          1.51,
+          2.18
+        ],
+        "life": [
+          0.49
+        ],
+        "size": [
+          850
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          1
+        ],
+        "alphaOverLife": [
+          0,
+          0.23,
+          0.33,
+          0.5,
+          0
+        ],
+        "at": [
+          0,
+          0,
+          -52
+        ],
+        "spin": [
+          -105
+        ],
+        "sizeOverLife": [
+          1,
+          0.96,
+          0.76,
+          0.61,
+          0.36
+        ],
+        "local": true
+      },
+      {
+        "image": "fx/coil.png",
+        "color": [
+          0.19,
+          0.8,
+          1.42
+        ],
+        "life": [
+          0.32
+        ],
+        "size": [
+          735
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0.12,
+          1
+        ],
+        "alphaOverLife": [
+          0,
+          0.48,
+          0.37,
+          0
+        ],
+        "spin": [
+          137
+        ],
+        "sizeOverLife": [
+          1,
+          0.87,
+          0.7,
+          0.55
+        ],
+        "local": true
+      },
+      {
+        "image": "fx/core.png",
+        "color": [
+          0.38,
+          1.51,
+          2.18
+        ],
+        "life": [
+          0.2,
+          0.29
+        ],
+        "size": [
+          11,
+          24
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          18,
+          0.112,
+          13,
+          0.211,
+          13
+        ],
+        "alphaOverLife": [
+          0,
+          0.5,
+          0.8,
+          0
+        ],
+        "sphere": 315,
+        "speed": [
+          -1000,
+          -740
+        ],
+        "stretch": 2.1,
+        "local": true
+      }
+    ]
+  },
+  "appear": {
+    "emitters": [
+      {
+        "image": "fx/coil.png",
+        "color": [
+          0.38,
+          1.51,
+          2.18
+        ],
+        "life": [
+          0.29
+        ],
+        "size": [
+          1080
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          1
+        ],
+        "alphaOverLife": [
+          0.67,
+          0.37,
+          0.19,
+          0
+        ],
+        "sizeOverLife": [
+          0.35,
+          0.76,
+          0.93,
+          1
+        ]
+      },
+      {
+        "image": "fx/flare.png",
+        "color": [
+          0.49,
+          1.6,
+          2.3
+        ],
+        "life": [
+          0.14
+        ],
+        "size": [
+          710
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          1
+        ],
+        "alphaOverLife": [
+          1,
+          0.72,
+          0.35,
+          0
+        ],
+        "at": [
+          0,
+          0,
+          -105
+        ],
+        "sizeOverLife": [
+          0.5,
+          1,
+          0.62,
+          0.24
+        ]
+      },
+      {
+        "image": "fx/core.png",
+        "color": [
+          0.37,
+          1.48,
+          2.35
+        ],
+        "life": [
+          0.08,
+          0.29
+        ],
+        "size": [
+          7,
+          25
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          25
+        ],
+        "alphaOverLife": [
+          1,
+          0.72,
+          0.35,
+          0
+        ],
+        "sphere": 175,
+        "forward": true,
+        "speed": [
+          -2800,
+          -600
+        ],
+        "stretch": 3.9,
+        "drag": 2.2
+      },
+      {
+        "light": 580,
+        "lightIntensity": 2.4,
+        "color": [
+          0.33,
+          0.74,
+          1
+        ],
+        "bursts": [
+          0,
+          1
+        ],
+        "life": [
+          0.15
+        ],
+        "alphaOverLife": [
+          0.8,
+          1,
+          0.32,
+          0
+        ],
+        "sizeOverLife": [
+          0.5,
+          1,
+          0.87,
+          0.62
+        ]
+      }
+    ]
+  },
+  "loop": {
+    "emitters": [
+      {
+        "image": "fx/core.png",
+        "color": [
+          0.34,
+          1.53,
+          2.4
+        ],
+        "life": [
+          0.09,
+          0.165
+        ],
+        "size": [
+          31,
+          49
+        ],
+        "duration": 26,
+        "inherit": 0,
+        "alphaOverLife": [
+          0.67,
+          0.65,
+          0.3,
+          0
+        ],
+        "rate": 39,
+        "forward": true,
+        "at": [
+          -114,
+          -7,
+          -164
+        ],
+        "sphere": 10,
+        "speed": [
+          -3540,
+          -2540
+        ],
+        "stretch": 3.6,
+        "sizeOverLife": [
+          1,
+          1,
+          0.69,
+          0.26
+        ],
+        "local": true
+      },
+      {
+        "image": "fx/core.png",
+        "color": [
+          0.34,
+          1.53,
+          2.4
+        ],
+        "life": [
+          0.09,
+          0.165
+        ],
+        "size": [
+          31,
+          49
+        ],
+        "duration": 26,
+        "inherit": 0,
+        "alphaOverLife": [
+          0.67,
+          0.65,
+          0.3,
+          0
+        ],
+        "rate": 39,
+        "forward": true,
+        "at": [
+          114,
+          -7,
+          -164
+        ],
+        "sphere": 10,
+        "speed": [
+          -3540,
+          -2540
+        ],
+        "stretch": 3.6,
+        "sizeOverLife": [
+          1,
+          1,
+          0.69,
+          0.26
+        ],
+        "local": true
+      },
+      {
+        "image": "fx/core.png",
+        "color": [
+          0.27,
+          1.13,
+          1.65
+        ],
+        "life": [
+          0.068,
+          0.13
+        ],
+        "size": [
+          12,
+          30
+        ],
+        "duration": 26,
+        "inherit": 0,
+        "alphaOverLife": [
+          0,
+          0.47,
+          0.24,
+          0
+        ],
+        "rate": 24,
+        "forward": true,
+        "sphere": 172,
+        "speed": [
+          -1460,
+          -920
+        ],
+        "at": [
+          0,
+          0,
+          -123
+        ],
+        "stretch": 3
+      }
+    ]
+  },
+  "end": {
+    "emitters": [
+      {
+        "image": "fx/core.png",
+        "color": [
+          0.23,
+          0.88,
+          1.15
+        ],
+        "life": [
+          0.13,
+          0.31
+        ],
+        "size": [
+          9,
+          26
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          16
+        ],
+        "alphaOverLife": [
+          1,
+          0.72,
+          0.35,
+          0
+        ],
+        "sphere": 110,
+        "speed": [
+          90,
+          510
+        ],
+        "drag": 3.0
+      },
+      {
+        "image": "fx/coil.png",
+        "color": [
+          0.27,
+          1.06,
+          1.28
+        ],
+        "life": [
+          0.21
+        ],
+        "size": [
+          610
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          1
+        ],
+        "alphaOverLife": [
+          0.29,
+          0.16,
+          0
+        ],
+        "sizeOverLife": [
+          0.56,
+          0.81,
+          1
+        ]
+      }
+    ]
+  },
+  "absorb": {
+    "emitters": [
+      {
+        "image": "fx/wave.png",
+        "color": [
+          0.26,
+          1.42,
+          2.48
+        ],
+        "life": [
+          0.38
+        ],
+        "size": [
+          1020
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          1
+        ],
+        "alphaOverLife": [
+          1,
+          0.82,
+          0.46,
+          0.19,
+          0
+        ],
+        "sizeOverLife": [
+          0.18,
+          0.68,
+          0.91,
+          1
+        ],
+        "spin": [
+          68
+        ]
+      },
+      {
+        "image": "fx/wave.png",
+        "color": [
+          0.37,
+          0.93,
+          1.93
+        ],
+        "life": [
+          0.26
+        ],
+        "size": [
+          822
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0.042,
+          1
+        ],
+        "alphaOverLife": [
+          1,
+          0.72,
+          0.35,
+          0
+        ],
+        "spin": [
+          -96
+        ],
+        "sizeOverLife": [
+          0.16,
+          0.76,
+          1
+        ]
+      },
+      {
+        "image": "fx/flare.png",
+        "color": [
+          0.38,
+          1.51,
+          2.18
+        ],
+        "life": [
+          0.145
+        ],
+        "size": [
+          724
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          1
+        ],
+        "alphaOverLife": [
+          1,
+          0.72,
+          0.35,
+          0
+        ],
+        "sizeOverLife": [
+          0.31,
+          1,
+          0.78,
+          0.62
+        ]
+      },
+      {
+        "image": "fx/core.png",
+        "color": [
+          0.38,
+          1.51,
+          2.18
+        ],
+        "life": [
+          0.12,
+          0.29
+        ],
+        "size": [
+          10,
+          25
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          19
+        ],
+        "alphaOverLife": [
+          1,
+          0.72,
+          0.35,
+          0
+        ],
+        "sphere": 42,
+        "speed": [
+          630,
+          1780
+        ],
+        "stretch": 2.6,
+        "drag": 3.9
+      },
+      {
+        "light": 680,
+        "lightIntensity": 2.4,
+        "color": [
+          0.2,
+          0.61,
+          1
+        ],
+        "bursts": [
+          0,
+          1
+        ],
+        "life": [
+          0.17
+        ],
+        "alphaOverLife": [
+          0.8,
+          1,
+          0.32,
+          0
+        ],
+        "sizeOverLife": [
+          0.5,
+          1,
+          0.87,
+          0.62
+        ]
+      }
+    ]
+  },
+  "fury": {
+    "emitters": [
+      {
+        "image": "fx/flare.png",
+        "color": [
+          2.3,
+          1.62,
+          0.68
+        ],
+        "life": [
+          0.151
+        ],
+        "size": [
+          810
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          1
+        ],
+        "alphaOverLife": [
+          1,
+          0.72,
+          0.35,
+          0
+        ],
+        "sizeOverLife": [
+          0.4,
+          0.98,
+          0.66,
+          0.36
+        ]
+      },
+      {
+        "image": "fx/core.png",
+        "color": [
+          2.6,
+          1.18,
+          0.31
+        ],
+        "life": [
+          0.12,
+          0.38
+        ],
+        "size": [
+          5,
+          17
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          33
+        ],
+        "alphaOverLife": [
+          1,
+          1,
+          0.73,
+          0.24,
+          0
+        ],
+        "speed": [
+          880,
+          3350
+        ],
+        "sphere": 22,
+        "drag": 2.9,
+        "stretch": 5.3,
+        "colorOverLife": [
+          1,
+          1,
+          1,
+          1,
+          0.83,
+          0.58,
+          1,
+          0.35,
+          0.1
+        ]
+      },
+      {
+        "image": "fx/core.png",
+        "color": [
+          1.8,
+          0.61,
+          0.19
+        ],
+        "life": [
+          0.23,
+          0.46
+        ],
+        "size": [
+          7,
+          20
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          18
+        ],
+        "alphaOverLife": [
+          1,
+          0.72,
+          0.35,
+          0
+        ],
+        "sphere": 30,
+        "speed": [
+          410,
+          1420
+        ],
+        "drag": 5.2,
+        "noise": [
+          145,
+          135
+        ],
+        "sizeOverLife": [
+          0.65,
+          1,
+          0.34,
+          0.14
+        ]
+      },
+      {
+        "light": 570,
+        "lightIntensity": 2.4,
+        "color": [
+          1,
+          0.54,
+          0.19
+        ],
+        "bursts": [
+          0,
+          1
+        ],
+        "life": [
+          0.12
+        ],
+        "alphaOverLife": [
+          0.8,
+          1,
+          0.32,
+          0
+        ],
+        "sizeOverLife": [
+          0.5,
+          1,
+          0.87,
+          0.62
+        ]
+      }
+    ]
+  },
+  "hit": {
+    "emitters": [
+      {
+        "image": "fx/flare.png",
+        "color": [
+          2.7,
+          1.31,
+          0.52
+        ],
+        "life": [
+          0.145
+        ],
+        "size": [
+          820
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          1
+        ],
+        "alphaOverLife": [
+          1,
+          0.72,
+          0.35,
+          0
+        ],
+        "spin": [
+          20
+        ],
+        "sizeOverLife": [
+          0.47,
+          1,
+          0.77,
+          0.34
+        ]
+      },
+      {
+        "image": "fx/core.png",
+        "color": [
+          2.6,
+          1.18,
+          0.31
+        ],
+        "life": [
+          0.12,
+          0.38
+        ],
+        "size": [
+          5,
+          17
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          29
+        ],
+        "alphaOverLife": [
+          1,
+          1,
+          0.73,
+          0.24,
+          0
+        ],
+        "speed": [
+          880,
+          3350
+        ],
+        "sphere": 22,
+        "drag": 2.9,
+        "stretch": 5.3,
+        "colorOverLife": [
+          1,
+          1,
+          1,
+          1,
+          0.83,
+          0.58,
+          1,
+          0.35,
+          0.1
+        ]
+      },
+      {
+        "image": "fx/core.png",
+        "color": [
+          2.8,
+          0.63,
+          0.16
+        ],
+        "life": [
+          0.15,
+          0.31
+        ],
+        "size": [
+          118,
+          222
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          6
+        ],
+        "alphaOverLife": [
+          0.68,
+          0.55,
+          0.28,
+          0
+        ],
+        "sphere": 53,
+        "speed": [
+          180,
+          740
+        ],
+        "drag": 3.5,
+        "sizeOverLife": [
+          0.35,
+          1,
+          0.73,
+          0.51
+        ]
+      },
+      {
+        "image": "fx/core.png",
+        "color": [
+          2.23,
+          0.47,
+          0.135
+        ],
+        "life": [
+          0.23,
+          0.55
+        ],
+        "size": [
+          12,
+          34
+        ],
+        "duration": 0.06,
+        "inherit": 0,
+        "bursts": [
+          0,
+          18,
+          0.06,
+          8
+        ],
+        "alphaOverLife": [
+          1,
+          1,
+          0.58,
+          0
+        ],
+        "sphere": 34,
+        "speed": [
+          380,
+          1610
+        ],
+        "drag": 2.1,
+        "noise": [
+          165,
+          132
+        ],
+        "stretch": 1.9,
+        "sizeOverLife": [
+          1,
+          0.82,
+          0.62,
+          0.21
+        ]
+      },
+      {
+        "light": 740,
+        "lightIntensity": 2.4,
+        "color": [
+          1,
+          0.32,
+          0.1
+        ],
+        "bursts": [
+          0,
+          1
+        ],
+        "life": [
+          0.19
+        ],
+        "alphaOverLife": [
+          0.8,
+          1,
+          0.32,
+          0
+        ],
+        "sizeOverLife": [
+          0.5,
+          1,
+          0.87,
+          0.62
+        ]
+      }
+    ]
+  },
+  "vanishSound": [
+    "fx/prime.ogg"
+  ],
+  "appearSound": [
+    "fx/ignite.ogg"
+  ],
+  "loopSound": [
+    "fx/burn.ogg"
+  ],
+  "endSound": [
+    "fx/vent.ogg"
+  ],
+  "absorbSound": [
+    "fx/shield.ogg"
+  ],
+  "furySound": [
+    "fx/armor.ogg"
+  ],
+  "hitSound": [
+    "fx/hull.ogg"
+  ]
+}

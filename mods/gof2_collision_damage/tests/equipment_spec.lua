@@ -3,123 +3,7 @@ return function(Equipment)
     local count=0
     local function check(ok,message) count=count+1; assert(ok,message) end
     local function near(a,b,message) check(math.abs(a-b)<1e-6,message) end
-    local function v(x,y,z) return {x=x or 0,y=y or 0,z=z or 0} end
-    local function fixture(tier)
-        tier=tier or 1
-        local f={fields=0,calls={},nativeOriginal=0,messages={},warnings={},priority=0,clears=0,hookOff=0,timeScale=1}
-        local function transform(p)
-            local t={position=p or v(),forward=v(1),lossyScale=v(1,1,1)}
-            function t:TransformPoint(x) return v(self.position.x+x.x,self.position.y+x.y,self.position.z+x.z) end
-            function t:InverseTransformDirection(x) return x end
-            return t
-        end
-        f.model={TopSpeed=2,Throttle=0.4,FreeFlight=true,FreeVelocity=v(2),CruiseVisual=0,TurnScale=0.15}
-        function f.model:UpdateCruise(on,ms) self.CruiseVisual=on and 1 or 0 end
-        f.ship={id=1,Model=f.model,transform=transform(),metersPerUnit=0.05,SpeedMetersPerSecond=100,
-            DriveMs=0,steeringLocked=false}
-        function f.ship:SetThrottle(n) self.Model.Throttle=n end
-        f.player={id=1,kind="player",object=f.ship,transform=f.ship.transform,collision={probe={radius=3}},allowed=true}
-        f.target={id=2,Alive=true,isShip=true,hostileToPlayer=true,isActiveAndEnabled=true,radius=10,transform=transform(v(2500))}
-        f.npc={id=20,object={id=20},target=f.target,transform=f.target.transform,allowed=true,velocity=v()}
-        f.target.npc=f.npc
-        f.rules={Active=true,available=true,cancelled=0}
-        function f.rules:Cancel() self.cancelled=self.cancelled+1;self.Active=false;self.cooldown=true; return true end
-        f.entry={item={index=500+tier},rules=f.rules}
-        local mounted={f.entry}
-        f.devices={id=30,weapons={LockTarget=f.target},Devices=mounted,devices=mounted}
-        local A={}
-        function A.field(o,k,default)
-            f.fields=f.fields+1
-            if type(o)=="string" then
-                if k=="InputHalted" then return f.halted or false end
-                if k=="Cruising" then return f.cruising or false end
-                if k=="PlayerFactor" then return f.factor or 1 end
-                if k=="timeScale" then return f.timeScale end
-                return default
-            end
-            if type(o)=="table" and k=="Count" then return #o end
-            local value=type(o)=="table" and o[k] or nil
-            return value==nil and default or value
-        end
-        function A.id(o) return o and o.id or tostring(o) end
-        function A.player() return f.player end
-        function A.dt() return f.dt or 1/60 end
-        function A.playerAllowed(p) return p and p.allowed end
-        function A.component(target,name)
-            if target==f.ship and name=="GoF2Remake.Flight.PlayerDevices" then return f.devices end
-            return target.npc and target.npc.object
-        end
-        function A.npc(object) return object==f.npc.object and f.npc or nil end
-        function A.npcAllowed(a) return a and a.allowed end
-        function A.nativeNpcVelocity(a) return a.velocity end
-        function A.nativeHull() return f.hull end
-        function A.position(a) return a.transform and a.transform.position end
-        function A.notice(t) f.messages[#f.messages+1]=t end
-        function A.warn(_,t) f.warnings[#f.warnings+1]=t end
-        function A.log(t) f.messages[#f.messages+1]=t end
-        local R={ready=true,config={enabled=true}}
-        function R.active() return f.active~=false end
-        function R.priority(t,ttl) f.priority=f.priority+1;f.priorityTarget=t;f.priorityTTL=ttl;return f.accepted~=false end
-        function R.priorityReady() return f.ready~=false end
-        function R.clearPriority(t) f.clears=f.clears+1;f.cleared=t end
-        function R.onHit(fn) f.listener=fn; return function() f.listener=nil end end
-        local game={}
-        function game.type() return {__new=v} end
-        function game.item(key)
-            local id=tonumber(key:match("inertial_ram_(%d)$"))
-            return id and 500+id or -1
-        end
-        function game.get(list,i) return list and list[i+1] end
-        function game.setField(o,k,value)
-            if f.setError==k then error("field failure") end
-            o[k]=value
-        end
-        function game.call(o,m,...)
-            f.calls[m]=(f.calls[m] or 0)+1
-            if f.callError==m then error("call failure") end
-            if o==f.devices and m=="Use" then return f.e.use(f.original,o,...) end
-            if type(o)=="table" and m=="RemoveAt" then table.remove(o,select(1,...)+1); return end
-            if type(o)=="table" and m=="Insert" then
-                local index,value=...
-                table.insert(o,index+1,value)
-                return
-            end
-            if o=="GoF2Remake.Flight.WeaponFx" and m=="Load" then return not f.fxMissing and {Shot={clip=true}} or nil end
-            if o=="GoF2Remake.Flight.CombatAudio" and m=="Load" then return f.combatAudio end
-            local method=type(o)=="table" and o[m]
-            if method then return method(o,...) end
-            return nil
-        end
-        function game.hook(o,k,fn)
-            if f.hookError then error("hook failure") end
-            local h={object=o,key=k,old=o[k],written=function() return fn(nil) end}
-            o[k]=h.written
-            return h
-        end
-        function game.off(h)
-            f.hookOff=f.hookOff+1
-            if h.object[h.key]==h.written then h.object[h.key]=h.old end
-        end
-        A.call=game.call
-        f.game,f.A,f.R=game,A,R
-        f.e=Equipment.new(game,A,R)
-        function f.original() f.nativeOriginal=f.nativeOriginal+1;return "native" end
-        function f.begin()
-            check(f.e.canFire(f.original,f.devices,f.entry),"valid mounted device can fire")
-            f.e.fire(f.original,f.devices,f.entry)
-        end
-        function f.step(dt)
-            f.e.tick(dt or 0.1)
-            -- ModScriptDriver and the ship both tick once. Observe the guide
-            -- that the native ShipController would actually invoke this frame.
-            if f.ship.autopilotTarget and not f.skipNativeGuide then f.ship.autopilotTarget() end
-        end
-        function f.charge() for i=1,31 do f.step(1/60) end end
-        function f.chargeAt(dt)
-            for i=1,math.ceil(0.5/dt) do f.step(dt) end
-        end
-        return f
-    end
+    local fixture,v=require("tests.equipment_fixture")(Equipment,check)
     local f=fixture()
     local otherA={item={index=700},rules={}}
     local otherB={item={index=701},rules={}}
@@ -156,19 +40,19 @@ return function(Equipment)
     check(#f.messages==1 and f.messages[1]=="冲撞制导启动。",
         "dash start shows one concise guidance-start message before impact")
     check(f.ship.autopilotTarget~=nil,"native guide is installed only when the dash starts")
-    near(f.e.turnScale(function(model) return model.TurnScale end,f.model),5.0,
+    near(f.e.turnScale(function(model) return model.TurnScale end,f.model),f.e.state.turnScale,
         "ram guidance temporarily raises the heavy-hull native turn scale")
-    near(f.ship.DriveMs,150,"normal target size does not throttle pursuit speed during a moderate frame")
+    near(f.ship.DriveMs,360,"normal target size does not throttle pursuit speed during a moderate frame")
     check(f.model.Throttle==1 and f.model.CruiseVisual==1,"native engine/boost look is reused")
-    check(f.calls.Play==1,"owned Fire plays its original item shot sound once")
+    check(f.calls.Play==1,"missing bank uses only the native booster once")
     check(f.nativeOriginal==0,"owned device never starts native Fusion Hook")
     check(f.priorityTarget==f.target and f.priorityTTL>0,"locked enemy receives collision priority lease")
     local aim=f.ship.autopilotTarget()
-    check(aim.x==2500,"native guide callback returns cached aim")
-    f.target.transform.position=v(5000); f.npc.velocity=v(100);f.step(0.1)
-    near(f.ship.autopilotTarget().x,5600,"intercept prediction converts target m/s to world units with tighter midrange lead")
-    f.target.transform.position=v(1000);f.step(0.1)
-    near(f.ship.autopilotTarget().x,1200,"terminal guidance shortens prediction under 150 meters")
+    check(aim.x==600,"native guide callback returns cached aim")
+    f.target.transform.position=v(1000); f.npc.velocity=v(100);f.step(0.1)
+    near(f.e.state.lastAim.x,1000+100*1000/260,"world prediction is in metres at a 100 m/s target speed")
+    f.target.transform.position=v(100);f.step(0.1)
+    near(f.e.state.lastAim.x,100+100*100/260,"continuous lead in the last hundred metres")
     f.model.FreeVelocity=v(f.ship.DriveMs/50)
     f.listener(f.target,280,50,100,2)
     check(f.e.state==nil and f.e.statistics.hits==1,"actual matching collision stops dash")
@@ -186,7 +70,7 @@ return function(Equipment)
     check(f.messages[#f.messages]=="冲撞命中 280 m/s；敌舰提交 200，实损 120（盾损 0／甲损 20／船体损失 100）；玩家提交 50，实损 50（盾损 30／甲损 10／船体损失 10）。",
         "ram notice separates actual native pool losses from submitted damage for both sides")
     f=fixture();f.devices.sfx={}
-    function f.devices.sfx:PlayOneShot(clip,gain) f.soundGain=gain;f.soundClip=clip end
+    f.devices.sfx.PlayOneShot=function(self,clip,gain) f.soundGain=gain;f.soundClip=clip end
     f.begin()
     near(f.soundGain,0.2,"native booster sound uses original event-scale gain")
     check(f.soundClip~=nil and f.calls.PlayOneShot==1,"original booster clip plays on native device audio source")
@@ -194,7 +78,7 @@ return function(Equipment)
         f=fixture(tier);f.fxMissing=true
         f.combatAudio={boosters={{id=71},{id=72},{id=73},{id=74},{id=195}}}
         f.devices.sfx={}
-        function f.devices.sfx:PlayOneShot(clip,gain) f.soundGain=gain;f.soundClip=clip end
+        f.devices.sfx.PlayOneShot=function(self,clip,gain) f.soundGain=gain;f.soundClip=clip end
         f.begin()
         check(f.soundClip==f.combatAudio.boosters[slot],"stock native booster array uses correct one-based slot "..tier)
         near(f.soundGain,0.2,"native fallback uses original event gain "..tier)
@@ -206,14 +90,14 @@ return function(Equipment)
         f=fixture(tier);f.begin();f.chargeAt(1/60);f.step(1/60)
         near(f.ship.DriveMs,speed,"equipment tier reaches its baseline speed at 60 FPS "..tier)
     end
-    f=fixture();f.ship.SpeedMetersPerSecond=600;f.target.transform.position=v(8000);f.begin();f.chargeAt(1/1000)
+    f=fixture();f.ship.SpeedMetersPerSecond=600;f.target.transform.position=v(1800);f.begin();f.chargeAt(1/1000)
     near(f.ship.DriveMs,690,"existing fast booster speed is respected with bounded enhancement")
     f=fixture(3);f.model.TopSpeed=100;f.target.radius=100;f.begin();f.chargeAt(1/60);f.step(1/60)
-    near(f.ship.DriveMs,900,"60 FPS movement remains inside the native sweep budget")
+    near(f.ship.DriveMs,1200,"60 FPS can use the full drive within the native sweep budget")
     f=fixture(3);f.model.TopSpeed=100;f.target.radius=100;f.begin();f.chargeAt(1/120);f.step(1/120)
     near(f.ship.DriveMs,1200,"extreme mod top speed still respects the equipment hard cap")
-    f=fixture(3);f.begin();f.charge();f.target.transform.position=v(15000);f.npc.velocity=v(200);f.step(0.1)
-    near(f.ship.autopilotTarget().x,18000,"far intercept lead is bounded to 0.75 seconds")
+    f=fixture(3);f.begin();f.charge();f.target.transform.position=v(6000);f.npc.velocity=v(200);f.step(0.1)
+    check(f.e.state.lastAim.x>6800 and f.e.state.lastAim.x<7600,"far prediction eases to an eight second horizon")
     f=fixture();f.ship.SpeedMetersPerSecond=901
     check(not f.e.canFire(f.original,f.devices,f.entry),"already faster than device cap asks pilot to slow down")
     check(f.e.state==nil and f.ship.DriveMs==0,"speed rejection has no flight takeover")
@@ -264,14 +148,17 @@ return function(Equipment)
     check(f.ship.autopilotTarget==nil and f.model.Throttle==0.4,"close-range availability probe preserves manual control")
     f=fixture();f.ship.SpeedMetersPerSecond=0;f.target.transform.position=v(80);f.npc.velocity=v(-200)
     check(f.e.canFire(f.original,f.devices,f.entry),"an approaching target can be engaged without reserved run-up")
-    f=fixture();f.target.transform.position=v(17000)
-    check(not f.e.canFire(f.original,f.devices,f.entry),"800 m tier rejects target beyond its 16000 world-unit range")
-    f=fixture(2);f.target.transform.position=v(23500)
-    check(f.e.canFire(f.original,f.devices,f.entry),"1200 m tier range converts to 24000 world units")
-    f=fixture(3);f.target.transform.position=v(31500)
-    check(f.e.canFire(f.original,f.devices,f.entry),"1600 m tier range converts to 32000 world units")
-    f=fixture();f.target.transform.position=v(15000)
-    check(f.e.canFire(f.original,f.devices,f.entry),"800 m tier remains usable near its advertised outer range")
+    for tier,radius in ipairs({2400,3600,4800}) do
+        f=fixture(tier);f.target.transform.position=v(radius+10)
+        check(f.e.canFire(f.original,f.devices,f.entry),"range includes the near surface at the exact limit "..tier)
+        f.target.transform.position=v(radius+10.1)
+        check(not f.e.canFire(f.original,f.devices,f.entry),"range excludes an extra tenth of a metre "..tier)
+        f.ship.metersPerUnit=0.1
+        check(not f.e.canFire(f.original,f.devices,f.entry),"raw data scale never changes Unity metres "..tier)
+        f.target.transform.position=v(radius)
+        f.begin();f.charge();f.target.transform.position=v(radius*1.5+11);f.step(1/60)
+        check(f.e.state==nil and f.rules.cooldown,"disengage beyond the pursuit envelope "..tier)
+    end
     f=fixture();f.target.transform.position=v(3000);f.hull={center=v(),half=v(600,600,600)}
     check(f.e.canFire(f.original,f.devices,f.entry),"large mod ship uses hull-edge reach rather than centre distance")
     f=fixture();f.ready=false;f.begin();for i=1,5 do f.step(0.1) end
@@ -283,7 +170,7 @@ return function(Equipment)
     f.step(0.5)
     check(f.e.state==nil and f.rules.cooldown,"stalled frame cancels instead of a teleport-sized move")
     f=fixture();f.begin();f.step(0.25);f.step(0.25)
-    near(f.ship.DriveMs,(300*0.05)/0.25,"a long frame caps movement to the native 300-world-unit sweep budget")
+    near(f.ship.DriveMs,360,"a 90 m step need not be throttled under the 300 metre sweep limit")
     f.e.use(f.original,f.devices,0,false)
     check(f.e.state==nil and f.rules.cooldown and f.ship.DriveMs==0,"second native device press manually cancels")
     check(f.nativeOriginal==0,"manual cancellation is not passed through native unavailable Use")
@@ -314,7 +201,7 @@ return function(Equipment)
     check(f.nativeOriginal==staleCalls,"moving the mounted device out of the requested slot drops deferred activation")
     f=fixture(3);f.factor=4;f.ship.impairment=2;f.target.radius=100;f.begin();f.step(0.25)
     check(f.e.state and f.e.state.phase=="dashing","native device clock drives calibration under time extender")
-    check(f.ship.DriveMs*0.25*4*2/0.05<=300+1e-6,"effective native movement clock bounds the world-space step")
+    check(f.ship.DriveMs*0.25*4*2<=300+1e-6,"effective native movement clock bounds the world-space step")
     f=fixture();f.begin();f.charge();f.ready=false;f.step(1/60)
     check(f.e.state==nil and f.rules.cooldown,"collision mode or qualification change stops an active dash")
     f=fixture();f.begin();f.charge();f.ship.impairment=0;f.step(1/60)
@@ -326,11 +213,24 @@ return function(Equipment)
     f.step(0.1)
     check(f.e.state==nil and f.ship.DriveMs==777 and f.ship.autopilotTarget==otherGuide,"foreign drive/guide ownership survives cancellation")
     near(f.model.FreeVelocity.y,20,"foreign free velocity is preserved")
+    f=fixture();f.begin();f.charge()
+    local replacement={Throttle=0.75,FreeVelocity=v(3,2,1)}
+    f.ship.Model=replacement;f.step(1/60)
+    check(not f.e.state and not f.ship.autopilotTarget and f.ship.DriveMs==0,"a model swap releases steering and the owned drive")
+    check(replacement.Throttle==0.75 and replacement.FreeVelocity.z==1,"the new model never receives stale throttle or momentum")
+    f=fixture();f.e.turnReady=false;f.target.transform.position=v(-180);f.begin();f.charge()
+    local rear=f.ship.autopilotTarget()
+    check(math.abs(rear.z)+math.abs(rear.y)>0 and f.ship.DriveMs>0,"native steering remains available when the optional patch fails")
+    f=fixture();f.A.nativeNpcVelocity=function() return v(),false end;f.begin();f.charge()
+    f.target.transform.position=v(600,0,1);f.step(1/60)
+    check(f.e.state.lastAim.z>80,"a missing velocity uses measured motion from two valid positions")
+    f.target.transform.position=v(600,0,401);f.step(1/60)
+    near(f.e.state.lastAim.z,401,"a discontinuous position jump cannot drive lead prediction")
     f=fixture();f.begin();f.step(0.25);f.step(0.25)
     local otherModel={TurnScale=0.2}
     near(f.e.turnScale(function(model) return model.TurnScale end,otherModel),0.2,
         "ram turn boost never changes another flight model")
-    near(f.e.turnScale(function(model) return model.TurnScale end,f.model),5.0,
+    near(f.e.turnScale(function(model) return model.TurnScale end,f.model),f.e.state.turnScale,
         "ram turn boost stays active only for its own ship")
     f=fixture();f.begin();f.charge()
     local foreignGuide=function() return v(800,100) end

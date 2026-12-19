@@ -170,7 +170,7 @@ return function(Native)
   end
   function game.setField(o,k,value)
    if f.failSet==k then f.failSet=nil;error("injected write failure: "..k) end
-   if k=="size" and f.float32 then value=v(math.floor(value.x*1e7+0.5)/1e7,math.floor(value.y*1e7+0.5)/1e7,math.floor(value.z*1e7+0.5)/1e7) end
+   if k=="size" and f.float32 then value=v(math.floor(value.x*1e7 + 0.5)/1e7,math.floor(value.y*1e7 + 0.5)/1e7,math.floor(value.z*1e7 + 0.5)/1e7) end
    o[k]=value
   end
   function game.table(list)

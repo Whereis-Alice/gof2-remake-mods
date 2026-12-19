@@ -1,11 +1,11 @@
 -- Inertial guidance equipment. Native Device UI/cooldown and native flight move.
 -- This module never calls Target.Damage, moves NPCs, or scans the fleet.
+local Guidance=require("lib.guidance")
 local M={}
-M.guidanceTurnScale=5.0
 M.specs={
-    {key="gof2_collision_damage:inertial_ram_1",speed=360,maxSpeed=900,range=800,duration=15,charge=0.5,boostFactor=2.8,soundSlot=1},
-    {key="gof2_collision_damage:inertial_ram_2",speed=450,maxSpeed=1050,range=1200,duration=20,charge=0.5,boostFactor=3.6,soundSlot=3},
-    {key="gof2_collision_damage:inertial_ram_3",speed=540,maxSpeed=1200,range=1600,duration=25,charge=0.5,boostFactor=4.5,soundSlot=5},
+    {key="gof2_collision_damage:inertial_ram_1",speed=360,maxSpeed=900,range=2400,turnRate=5.1,duration=15,charge=0.5,boostFactor=2.8,soundSlot=1},
+    {key="gof2_collision_damage:inertial_ram_2",speed=450,maxSpeed=1050,range=3600,turnRate=5.8,duration=20,charge=0.5,boostFactor=3.6,soundSlot=3},
+    {key="gof2_collision_damage:inertial_ram_3",speed=540,maxSpeed=1200,range=4800,turnRate=6.5,duration=25,charge=0.5,boostFactor=4.5,soundSlot=5},
 }
 local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
 local function vec(v)
@@ -13,31 +13,13 @@ local function vec(v)
     local ok,x,y,z=pcall(function() return v.x,v.y,v.z end)
     if ok and finite(x) and finite(y) and finite(z) then return {x=x,y=y,z=z} end
 end
-local function add(a,b) return {x=a.x+b.x,y=a.y+b.y,z=a.z+b.z} end
 local function sub(a,b) return {x=a.x-b.x,y=a.y-b.y,z=a.z-b.z} end
 local function mul(a,n) return {x=a.x*n,y=a.y*n,z=a.z*n} end
 local function dot(a,b) return a.x*b.x+a.y*b.y+a.z*b.z end
 local function len(a) return math.sqrt(dot(a,a)) end
-local function interceptTime(relativePosition,targetVelocity,speed)
-    local a=dot(targetVelocity,targetVelocity)-speed*speed
-    local b=2*dot(relativePosition,targetVelocity)
-    local c=dot(relativePosition,relativePosition)
-    if math.abs(a)<1e-6 then
-        if b< -1e-6 then return -c/b end
-        return nil
-    end
-    local discriminant=b*b-4*a*c
-    if discriminant<0 then return nil end
-    local root=math.sqrt(discriminant)
-    local first=(-b-root)/(2*a)
-    local second=(-b+root)/(2*a)
-    if first>0 and second>0 then return math.min(first,second) end
-    if first>0 then return first end
-    if second>0 then return second end
-end
 function M.new(game,A,R,specs)
     specs=specs or M.specs
-    local E={ready=true,state=nil,pendingUse=nil,last="待机",statistics={started=0,hits=0,cancelled=0,errors=0}}
+    local E={ready=true,turnReady=true,state=nil,pendingUse=nil,last="待机",statistics={started=0,hits=0,cancelled=0,errors=0}}
     local Vector=game.type("UnityEngine.Vector3")
     local function clr(v) return Vector.__new(v.x,v.y,v.z) end
     local indices,lookedUp={},false
@@ -51,6 +33,13 @@ function M.new(game,A,R,specs)
     local function warn(text)
         E.statistics.errors=E.statistics.errors+1
         if A.warn then A.warn("ram-equipment",text) elseif A.log then A.log(text) end
+    end
+    local function feedback(name,...)
+        local bank=R.feedback
+        if not bank or not bank[name] then return nil end
+        local ok,result=pcall(bank[name],...)
+        if ok then return result end
+        if A.warn then A.warn("equipment-fx-"..name,result) end
     end
     local function resolve()
         if lookedUp then return end
@@ -126,7 +115,7 @@ function M.new(game,A,R,specs)
         end
         return true
     end
-    local function metersPerWorldUnit(player)
+    local function rawUnitMetres(player)
         local units=field(player and player.object,"metersPerUnit",0.05)
         return finite(units) and units>0 and units or 0.05
     end
@@ -134,7 +123,7 @@ function M.new(game,A,R,specs)
         local speed=field(player.object,"SpeedMetersPerSecond",0)
         if not finite(speed) or speed<0 then speed=0 end
         local model=field(player.object,"Model")
-        local units=metersPerWorldUnit(player)
+        local units=rawUnitMetres(player)
         local top=field(model,"TopSpeed",0)*units*1000
         if not finite(top) or top<0 then top=0 end
         return speed,top
@@ -192,17 +181,18 @@ function M.new(game,A,R,specs)
         local hull=geometry(npc)
         local distance,center=surface(target,npc,hull,p)
         local speed,top=actualSpeed(player)
-        local metersPerUnit=metersPerWorldUnit(player)
         -- Do not demand a minimum run-up: calibration leaves the pilot in
         -- control, so lateral drift or an approaching target must not block use.
-        if distance>spec.range/metersPerUnit then return nil,"锁定敌舰不在冲撞器射程内。" end
+        if distance>spec.range then
+            return nil,string.format("距目标 %.0f 米，冲撞器启动距离为 %d 米。",distance,spec.range)
+        end
         if speed>spec.maxSpeed then return nil,"当前航速过高，请减速后启动冲撞器。" end
         return {player=player,target=target,npc=npc,hull=hull,position=p,targetPosition=center or t,
             wanted=math.min(spec.maxSpeed,math.max(spec.speed,speed*1.15,top*spec.boostFactor))}
     end
     local function sameNumber(a,b) return finite(a) and finite(b) and a==b end
     local function restore(s)
-        local first
+        local first=nil
         -- game.off restores the autopilot delegate only if it still owns it.
         if s.guideHandle then
             local ok,err=pcall(game.off,s.guideHandle)
@@ -249,24 +239,22 @@ function M.new(game,A,R,specs)
             E.pendingRestore=s
             warn("冲撞器还原失败："..tostring(err))
         end
+        feedback("finish",s,reason~=nil and not s.hit)
         if not cleared then warn("冲撞器目标租约释放失败："..tostring(clearError)) end
         if reason then notice(reason) end
     end
     local function ownedSound(devices,entry,spec)
         local ok,err=pcall(function()
-            local fx=A.call("GoF2Remake.Flight.WeaponFx","Load",field(field(entry,"item"),"index"))
-            local clip=fx and field(fx,"Shot")
-            if not clip then
-                -- PlayerEngine.BoostSound: stock 71/73/195 are booster array
-                -- indices 0/2/4; Lua arrays arrive one-based (1/3/5).
-                local audio=A.call("GoF2Remake.Flight.CombatAudio","Load")
-                local clips=audio and field(audio,"boosters")
-                local slot=spec.soundSlot or 1
-                if type(clips)=="table" then clip=clips[slot]
-                elseif clips then
-                    local yes,value=pcall(game.get,clips,slot-1)
-                    if yes then clip=value end
-                end
+            -- Never borrow the base Fusion Hook shot. When our optional
+            -- bank is missing, use only the matching stock booster.
+            local audio=A.call("GoF2Remake.Flight.CombatAudio","Load")
+            local clips=audio and field(audio,"boosters")
+            local slot=spec.soundSlot or 1
+            local clip=nil
+            if type(clips)=="table" then clip=clips[slot]
+            elseif clips then
+                local yes,value=pcall(game.get,clips,slot-1)
+                if yes then clip=value end
             end
             if clip then
                 local sfx=field(devices,"sfx")
@@ -294,7 +282,7 @@ function M.new(game,A,R,specs)
         local scale=original(model)
         local s=E.state
         if s and s.phase=="dashing" and model==s.model then
-            return math.max(scale,M.guidanceTurnScale)
+            return s.turnScale or scale
         end
         return scale
     end
@@ -303,7 +291,7 @@ function M.new(game,A,R,specs)
         if not spec then return original(devices,entry) end
         E.pendingUse=nil
         -- An owned device must never fall back to the unrelated Fusion Hook.
-        local leasedTarget
+        local leasedTarget=nil
         local ok,err=pcall(function()
             local start,reason=check(devices,spec)
             if not start then
@@ -327,7 +315,7 @@ function M.new(game,A,R,specs)
                 oldFree=field(model,"FreeVelocity"),freeFlight=field(model,"FreeFlight",false)}
             E.state=s
             s.aim=clr(s.lastAim)
-            ownedSound(devices,entry,spec)
+            if not feedback("charge",s) and R.config.soundVolume~=0 then ownedSound(devices,entry,spec) end
             E.statistics.started=E.statistics.started+1
             -- The requested pre-hit cue is a single concise line after the
             -- 0.5 s calibration, when guided propulsion actually takes over.
@@ -390,7 +378,7 @@ function M.new(game,A,R,specs)
                 if E.ready and sameEntry and sameOwner
                     and not E.state and not E.pendingRestore then
                     local currentSpec=specOf(entry)
-                    local start,reason
+                    local start,reason=nil,nil
                     if currentSpec then start,reason=check(pending.devices,currentSpec)
                     else reason="冲撞器装备已发生变化，请重新选择。" end
                     if not start then notice(reason)
@@ -404,6 +392,7 @@ function M.new(game,A,R,specs)
         end
         local s=E.state
         if not s then return end
+        if s.engineAudio then feedback("pause",s,dt==0) end
         if not finite(dt) or dt<=0 then return end
         if dt>0.25 then E.stop("冲撞器已停止：飞行帧间隔过长。"); return end
         if not playerAllowed(s.player) then E.stop("冲撞器已停止：飞行控制不可用。"); return end
@@ -416,6 +405,9 @@ function M.new(game,A,R,specs)
             E.stop("冲撞器已停止：其它推进系统接管。"); return
         end
         if s.phase=="dashing" then
+            if field(s.ship,"Model")~=s.model then
+                E.stop("冲撞器已停止：舰船飞行模型已切换。"); return
+            end
             local calls=s.guideCalls or 0
             if calls==(s.guideObserved or 0) then s.guideMissed=(s.guideMissed or 0)+1
             else s.guideMissed=0; s.guideObserved=calls end
@@ -424,28 +416,14 @@ function M.new(game,A,R,specs)
             end
         end
         local p=A.position(s.player)
-        local distance,t
+        local distance,t=nil,nil
         if p then distance,t=surface(s.target,s.npc,s.hull,p) end
         if not p or not t then E.stop("冲撞器已停止：目标位置不可用。"); return end
-        if distance>s.spec.range*1.5/metersPerWorldUnit(s.player) then E.stop("冲撞器已停止：目标脱离射程。"); return end
+        if distance>s.spec.range*1.5 then E.stop("冲撞器已停止：目标脱离射程。"); return end
         local factor=field("GoF2Remake.Flight.TimeExtender","PlayerFactor",1)
         if not finite(factor) or factor<=0 then factor=1 end
         local playerDt=dt*factor
         s.elapsed=s.elapsed+playerDt
-        local metersPerUnit=metersPerWorldUnit(s.player)
-        local velocity=vec(A.nativeNpcVelocity(s.npc)) or {x=0,y=0,z=0}
-        local relative=sub(t,p)
-        local relativeMeters=mul(relative,metersPerUnit)
-        local intercept=interceptTime(relativeMeters,velocity,s.wanted)
-            or len(relativeMeters)/math.max(1,s.wanted)
-        -- The stronger native turn response can follow the intercept directly.
-        -- Shorter lead prevents the ship swinging past the target while chasing
-        -- an aim point that moves ahead of the target itself.
-        local horizon=math.min(0.75,math.max(0.03,intercept*0.9))
-        local distanceMeters=distance*metersPerUnit
-        if distanceMeters<500 then horizon=math.min(horizon,0.3) end
-        if distanceMeters<150 then horizon=math.min(horizon,0.1) end
-        s.lastAim=add(t,mul(velocity,horizon/metersPerUnit)); s.aim=clr(s.lastAim)
         if s.elapsed>s.spec.duration then E.stop("冲撞器已停止：追击超时。"); return end
         local accepted=R.priority(s.target,0.6)
         if not accepted then E.stop("冲撞器已停止：碰撞制导不可用。"); return end
@@ -471,6 +449,10 @@ function M.new(game,A,R,specs)
             s.oldThrottle=field(s.model,"Throttle",1)
             s.oldFree=field(s.model,"FreeVelocity")
             s.freeFlight=field(s.model,"FreeFlight",false)
+            local stats=field(s.ship,"stats")
+            local handling=field(stats,"handling",130)
+            local upgrades=field(stats,"handlingUpgrades",0)
+            s.baseTurn=math.min(4,math.max(0.25,handling/100+0.2*upgrades+2.7))
             s.phase="dashing"
             s.guideCalls=0; s.guideObserved=0; s.guideMissed=0
             -- Only the dash owns steering. Calibration preserves native flight.
@@ -483,18 +465,34 @@ function M.new(game,A,R,specs)
             call(s.ship,"SetThrottle",1)
             s.throttleWritten=field(s.model,"Throttle",1)
             call(s.model,"UpdateCruise",true,400)
+            feedback("launch",s)
             notice("冲撞制导启动。")
         end
-        -- Keep motion inside the native collision sweep's 300-world-unit frame budget.
-        -- A target's size must not throttle the pursuit speed on every normal frame.
+        -- Movement and steering both use the player clock. NPC m/s are in world time.
         local impairment=field(s.ship,"impairment",1)
         if not finite(impairment) or impairment<=0 then
             E.stop("冲撞器已停止：推进系统状态不稳定。"); return
         end
         local movementDt=playerDt*impairment
-        local speed=math.min(s.wanted,300*metersPerUnit/movementDt)
+        local web=field(s.ship,"WebFactor",1)
+        if not finite(web) or web<0 then web=1 end
+        local forward=vec(field(s.player.transform,"forward"))
+        if not forward or len(forward)<1e-6 then E.stop("冲撞器已停止：舰首方向不可用。"); return end
+        local right=vec(field(s.player.transform,"right"))
+        local native,known=A.nativeNpcVelocity(s.npc)
+        local velocity=known~=false and vec(native) or nil
+        if not velocity and s.sample and s.sampleTime then
+            local observed=mul(sub(t,s.sample),1/s.sampleTime)
+            if len(observed)<(R.config.teleportSpeedMps or 3000) then velocity=observed end
+        end
+        s.sample=t; s.sampleTime=dt
+        if not velocity or len(velocity)>(R.config.teleportSpeedMps or 3000) then velocity={x=0,y=0,z=0} end
+        local command,speed,scale,intercept=Guidance.solve(p,t,velocity,forward,right,
+            s.wanted,dt,movementDt,web,s.baseTurn,s.spec.turnRate,E.turnReady)
+        s.turnScale=scale; s.lastAim=intercept; s.aim=clr(command)
         set(s.ship,"DriveMs",speed)
         s.driveWritten=field(s.ship,"DriveMs",speed)
+        if s.engineAudio then feedback("step",s,dt,speed) end
         call(s.model,"UpdateCruise",true,dt*1000)
     end
     function E.tick(dt)
@@ -516,7 +514,7 @@ function M.new(game,A,R,specs)
         end
     end
     function E.database()
-        E.reset(); indices={}; lookedUp=false
+        E.reset(); feedback("reset"); indices={}; lookedUp=false
     end
     function E.status()
         return {phase=E.state and E.state.phase or E.pendingUse and "pending" or "idle",last=E.last,started=E.statistics.started,
@@ -537,6 +535,7 @@ function M.new(game,A,R,specs)
         local s=E.state
         if s and (targetId or A.id(target))==s.targetId then
             if s.phase=="dashing" then
+                s.hit=true
                 E.statistics.hits=E.statistics.hits+1
                 E.stop(string.format("冲撞命中 %.0f m/s；敌舰提交 %.0f，%s；玩家提交 %.0f，%s。",
                     speed or 0,math.max(0,enemyDamage or 0),lossText(enemyReport),

@@ -1,12 +1,12 @@
 {
   "id": "gof2_collision_damage",
   "name": "GoF2 Re 冲撞作战系统",
-  "version": "1.2.5",
+  "version": "2.0.0",
   "author": "狐狸",
   "preview": "preview.png",
-  "credits": "封面：原版 GoF2 Remake 舰船网格与贴图；离线渲染、排版：狐狸。制导设备复用原生推进外观和加速器音效。",
+  "credits": "封面采用 GoF2 Remake 原版舰船网格与贴图，由本模组离线渲染。设备图标、粒子贴图与七段合成声音为本模组原创。",
   "description": {
-    "zh": "将敌我双向碰撞与三档惯性制导冲撞器融入单人战斗。锁定敌舰后，从原生设备菜单启动短时追踪冲刺，以舰体、护盾和装甲承担撞击风险。支持真实、混合及原版碰撞模式，保留体型权重、伤害上限、队友与剧情保护；采用火控预测和推进矢量技术设定，复用原作推进外观与音效。",
-    "en": "Adds reciprocal collision combat and three inertial-guidance ram devices to single-player. Lock a hostile ship and activate a device through the native device UI for a short guided propulsion burst; shields, armor and hull absorb the impact. Supports Exact, Mixed and Original collision modes with bounded damage and friendly/story protection, using a propulsion and fire-control theme and native effects."
+    "zh": "单人太空战斗中，玩家与敌舰接触时按双方体型、接近速度及各自耐久结算撞击伤害。三档惯性制导冲撞器接入原生设备菜单与冷却栏。锁定敌舰后启动，脚本在校准后接管推进与转向，预测交会点，命中或再次按键即归还操纵。校准、点火、推进和盾甲船体受击均有独立音画反馈。",
+    "en": "Single-player reciprocal collision damage based on mass, closing speed and structural durability. Three inertial ram devices use native controls and cooldowns. After calibration the script guides your thrust and steering toward a predicted intercept. Hit or press again to release control. Includes custom charge, drive and shield, armor and hull feedback."
   }
 }

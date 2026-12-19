@@ -49,6 +49,7 @@ function M.new(A,config,unused,balance)
         R.generation=R.generation+1; R.pairs={}; R.frame=nil; player=nil; active=false
         R.nativeContext=nil; R.path=nil; R.target=nil; R.hullContactAnchor=nil
         nativeFallbacks=nil
+        if R.feedback then pcall(R.feedback.reset) end
         if A.nativeReset then A.nativeReset() end
         if full and A.reset then A.reset() end
     end
@@ -102,7 +103,7 @@ function M.new(A,config,unused,balance)
     -- Both the formula and the HUD use the very same pre-damage maxima.
     -- An unavailable diagnostic snapshot must not interrupt settlement.
     local function impactInputs(actor)
-        local snapshot
+        local snapshot=nil
         if A.collisionSnapshot then
             local ok,result=pcall(A.collisionSnapshot,actor)
             if ok and type(result)=="table" then snapshot=result end
@@ -119,15 +120,19 @@ function M.new(A,config,unused,balance)
         R.pairs[key]=pair; pair.seen=R.clock; pair.seenFrame=A.frame()
         R.statistics.contacts=R.statistics.contacts+1
         if pair.latched or R.clock-pair.last<R.config.graceSeconds then return true end
-        pair.latched=true
         local pv=playerVelocity or {x=0,y=0,z=0}
         local nv,enemySpeedKnown=A.nativeNpcVelocity(a)
         local playerSpeed,enemySpeed=length(pv),length(nv)
         if playerSpeed>R.config.teleportSpeedMps or enemySpeed>R.config.teleportSpeedMps then
+            pair.latched=true
             R.statistics.teleports=R.statistics.teleports+1; return true
         end
         local n=mul(normal,-1)
         local speed=math.max(0,dot(sub(pv,nv),n))
+        -- A wing or tangential hull slice can be reported before the nose in
+        -- the same native pass. A zero-loss brush must not consume the hit.
+        -- Avoid taking two HP snapshots again while resting or sliding.
+        if pair.graze and (speed<R.config.minSpeed or speed<=pair.graze) then return true end
         local playerHealth,playerConfig=impactInputs(player)
         local enemyHealth,enemyConfig=impactInputs(a)
         local detail=balance.calculateDetailed(speed,weight(player),weight(a),playerHealth,enemyHealth,R.config)
@@ -142,9 +147,14 @@ function M.new(A,config,unused,balance)
         local playerProtected=finite(grace) and grace>0 and dp>=1
         if finite(grace) and grace>0 then dp=0 end
         if dp<1 and dn<1 then
-            emitManualImpact(detail,0,0,playerProtected,{shield=0,armor=0,hull=0},{shield=0,armor=0,hull=0},a.targetId or A.id(a.target))
+            local first=not pair.graze
+            if playerProtected then pair.latched=true else pair.graze=speed end
+            if first then
+                emitManualImpact(detail,0,0,playerProtected,{shield=0,armor=0,hull=0},{shield=0,armor=0,hull=0},a.targetId or A.id(a.target))
+            end
             return true
         end
+        pair.latched=true;pair.graze=nil
         pair.last=R.clock; R.statistics.hits=R.statistics.hits+1
         -- Native Ram sets grace before Damage too. If a damage callback fails
         -- after applying HP loss, the native fallback cannot apply it again.
@@ -156,11 +166,20 @@ function M.new(A,config,unused,balance)
         if dn<1 then enemyReport={shield=0,armor=0,hull=0,total=0} end
         if dn>=1 then
             enemyReport=A.damage(a,dn,byNpc,n)
-            if type(enemyReport)=="table" and A.ramImpact then pcall(A.ramImpact,a,enemyReport) end
         end
         if R.generation~=epoch or not A.playerAllowed(player) then return true end
         if dp>=1 then playerReport=A.damage(player,dp,true,normal) end
         if R.generation~=epoch then return true end
+        -- Optional audio and particles must never run between the two HP calls.
+        local handled=false
+        if R.feedback then
+            local ok,result=pcall(R.feedback.impact,a,enemyReport,player,playerReport,speed,n)
+            handled=ok and result==true
+            if not ok and A.warn then A.warn("ram-impact",result) end
+        end
+        if not handled and A.ramImpact and type(enemyReport)=="table" and R.config.soundVolume~=0 then
+            pcall(A.ramImpact,a,enemyReport)
+        end
         emitManualImpact(detail,dp>=1 and dp or 0,dn>=1 and dn or 0,
             playerProtected,playerReport,enemyReport,a.targetId or A.id(a.target))
         -- Equipment receives a local notification only after both damage
@@ -261,7 +280,7 @@ function M.new(A,config,unused,balance)
             local budget=R.config.maxNativeTests-R.statistics.nativeTests
             if budget>0 then
                 local tested
-                local displacement
+                local displacement=nil
                 local current=vec(A.position(player))
                 if R.hullContactAnchor and current then
                     displacement=sub(current,R.hullContactAnchor)
@@ -295,7 +314,7 @@ function M.new(A,config,unused,balance)
         local frame=A.frame()
         for key,pair in pairs(R.pairs) do
             if pair.seenFrame~=frame then
-                if R.clock-pair.seen>=R.config.releaseSeconds then pair.latched=false end
+                if R.clock-pair.seen>=R.config.releaseSeconds then pair.latched=false;pair.graze=nil end
                 if R.clock-pair.seen>2 then R.pairs[key]=nil end
             end
         end

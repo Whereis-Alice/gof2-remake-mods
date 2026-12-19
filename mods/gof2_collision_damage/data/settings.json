@@ -17,5 +17,7 @@
   "maxCandidates": 4,
   "maxNativeTests": 16,
   "refreshSeconds": 0.25,
-  "contactSkinMeters": 0.12
+  "contactSkinMeters": 0.12,
+  "soundVolume": 1.0,
+  "effectScale": 1.0
 }

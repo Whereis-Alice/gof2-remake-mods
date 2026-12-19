@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import zipfile
 import json
 import pathlib
 import struct
@@ -11,6 +13,8 @@ import sys
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dependency-dir", type=pathlib.Path)
+    parser.add_argument("--baseline", type=pathlib.Path, help="optional 1.2.5 ZIP for trajectory comparison")
+    parser.add_argument("--report", type=pathlib.Path, help="save the trajectories as JSON outside the mod")
     args = parser.parse_args()
     if args.dependency_dir:
         sys.path.insert(0, str(args.dependency_dir.resolve()))
@@ -20,20 +24,53 @@ def main() -> None:
     manifest = json.loads((root / "mod.json").read_text(encoding="utf-8-sig"))
     assert manifest["id"] == "gof2_collision_damage"
     assert manifest["name"] == "GoF2 Re 冲撞作战系统"
-    assert manifest["version"] == "1.2.5"
+    assert manifest["version"] == "2.0.0"
     preview = (root / manifest["preview"]).read_bytes()
     assert preview[:8] == b"\x89PNG\r\n\x1a\n"
     assert struct.unpack(">II", preview[16:24]) == (640, 360)
     items = json.loads((root / "items.json").read_text(encoding="utf-8-sig"))
     assert [item["id"] for item in items] == [f"inertial_ram_{n}" for n in (1, 2, 3)]
-    for item, duration, cooldown, radius, range_m in zip(items, (15000, 20000, 25000), (20000, 15000, 10000), (16000, 24000, 32000), (800, 1200, 1600)):
+    for item, duration, cooldown, radius, range_m in zip(items, (15000, 20000, 25000), (20000, 15000, 10000), (48000, 72000, 96000), (2400, 3600, 4800)):
         assert item["base"] == 91 and item["stats"]["cabinSize"] == 0
         assert item["stats"]["device"] == 16
         assert item["stats"]["deviceDurationMs"] == duration
         assert item["stats"]["deviceCooldownMs"] == cooldown
         assert item["stats"]["deviceRadius"] == radius
-        assert f"最大制导距离{range_m}米" in item["description"]["zh"]
-        assert item["icon"] in ("gof2:item_071", "gof2:item_073", "gof2:item_195")
+        assert f"启动距离{range_m}米" in item["description"]["zh"]
+        icon = (root / item["icon"]).read_bytes()
+        assert icon.startswith(b"\x89PNG") and struct.unpack(">II", icon[16:24]) == (180,88)
+        assert radius == range_m*20
+        assert f"{range_m} m" in item["description"]["en"]
+    assert len({(root / item["icon"]).read_bytes() for item in items}) == 3
+    bank = json.loads((root / items[0]["fx"]["rite"]).read_text(encoding="utf8"))
+    parts = ("start","appear","loop","end","absorb","fury","hit")
+    assert len(bank) == 14
+    textures, audio = set(), set()
+    for slot in parts:
+        assert 1 <= len(bank[slot]["emitters"]) <= 6
+        for e in bank[slot]["emitters"]:
+            assert min(e["life"]) > 0 and max(e["life"]) <= 0.6
+            assert len(e["color"]) == 3 and len(e["alphaOverLife"]) <= 8
+            assert len(e.get("bursts", [])) % 2 == 0
+            assert not e.get("loop") and e.get("duration",0) <= 26
+            assert sum(e.get("bursts", [])[1::2]) <= 64 and e.get("rate",0) <= 40
+            if e.get("light"):
+                assert e["light"] <= 800
+                continue
+            texture = root / e["image"]
+            textures.add(texture.name)
+            data = texture.read_bytes()
+            assert data.startswith(b"\x89PNG") and struct.unpack(">II",data[16:24]) == (512,512)
+        sound = ("vanish" if slot=="start" else slot)+"Sound"
+        assert len(bank[sound]) == 1
+        path = root / bank[sound][0]
+        audio.add(path.name)
+        content = path.read_bytes()
+        assert content.startswith(b"OggS") and b"\x01vorbis" in content[:60]
+        pos = content.index(b"\x01vorbis")+11
+        assert content[pos] == 1 and struct.unpack_from("<I",content,pos+1)[0] == 48000
+    assert len(audio) == 7 and len(textures) == 4
+    assert {p.name for p in (root/"fx").iterdir()} == audio | textures | {"ram.json"}
     for item, speed in zip(items, (360, 450, 540)):
         assert f"{speed}米/秒" in item["description"]["zh"]
         assert f"{speed} m/s" in item["description"]["en"]
@@ -42,15 +79,21 @@ def main() -> None:
     assert defaults["damageDivisor"] == 500 and defaults["exponent"] == 1.5
     assert defaults["damageMultiplier"] == 10.0
     assert defaults["ramDamageMultiplier"] == 2.0
+    assert defaults["soundVolume"] == defaults["effectScale"] == 1
     lua = LuaRuntime(unpack_returned_tuples=True)
     loaded = lua.globals().package.loaded
     for path in sorted(root.rglob("*.lua")):
         lua.compile(path.read_text(encoding="utf-8-sig"), name=str(path))
-    for name in ("geometry", "balance", "native", "adapter", "runtime", "ram_equipment"):
+    for name in ("geometry", "balance", "native", "adapter", "runtime", "guidance", "feedback", "ram_equipment"):
         source = (root / f"scripts/lib/{name}.lua").read_text(encoding="utf-8-sig")
         loaded[f"lib.{name}"] = lua.execute(source, name=f"lib.{name}")
+    loaded["tests.equipment_fixture"] = lua.execute((root/"tests/equipment_fixture.lua").read_text(encoding="utf8"), name="fixture")
+    for i, item in enumerate(items, 1):
+        spec = loaded["lib.ram_equipment"].specs[i]
+        assert spec.key == manifest["id"]+":"+item["id"]
+        assert spec.range*20 == item["stats"]["deviceRadius"] and spec.duration*1000 == item["stats"]["deviceDurationMs"]
     total = 0
-    suites = ["balance", "geometry", "adapter", "native", "runtime", "equipment"]
+    suites = ["balance", "geometry", "adapter", "native", "runtime", "guidance", "equipment", "feedback", "flight"]
     if (root / "tests/performance_spec.lua").is_file():
         suites.append("performance")
     for name in suites:
@@ -59,6 +102,29 @@ def main() -> None:
         result = lua.execute(path.read_text(encoding="utf-8-sig"), name=str(path))
         if name == "balance":
             result = result(loaded["lib.balance"])
+        elif name == "flight":
+            simulator = result
+            result = simulator(loaded["lib.ram_equipment"],False)
+            reports = {"2.0.0":result.results}
+            if args.baseline:
+                assert hashlib.sha256(args.baseline.read_bytes()).hexdigest()=="d8242f87a7924cdd03ff2b1eb31ad63508c25480455b364094c4f0d19cabde99"
+                with zipfile.ZipFile(args.baseline) as archive:
+                    old = lua.execute(archive.read("scripts/lib/ram_equipment.lua").decode("utf-8-sig"),name="1.2.5")
+                reports["1.2.5"] = simulator(old,True).results
+            details = {}
+            for version,rows in reports.items():
+                fixed = [r for r in rows.values() if r.fps>0]
+                assert len(fixed)==90
+                print(f"{version}: {sum(r.hit for r in fixed)}/90 within 4 m, geometric simulation only")
+                if args.report:
+                    details[version]=[]
+                    for row in rows.values():
+                        values = {k:v for k,v in row.items() if k!="trace"}
+                        if row.trace:
+                            values["trace"] = [list(point.values()) for point in row.trace.values()]
+                        details[version].append(values)
+            if args.report:
+                args.report.write_text(json.dumps(details,ensure_ascii=False),encoding="utf8")
         elif name == "equipment":
             result = result(loaded["lib.ram_equipment"])
         elif name in ("runtime", "performance") and lua_type(result) == "function":

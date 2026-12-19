@@ -338,7 +338,7 @@ function M.attach(A,game)
     end
     function A.nativeRestore(state)
         if not state or state.restored then return end
-        local first
+        local first=nil
         for i=#state.added,1,-1 do
             local ok,err=pcall(call,state.all,"Remove",state.added[i])
             if not ok and not first then first=err end
@@ -383,7 +383,7 @@ function M.attach(A,game)
         local start=A.field(collision,"hasLastPosition",false) and vec(A.field(collision,"lastPosition")) or nil
         local step=start and current and sub(current,start)
         local playerLength=step and length(step) or 0
-        local earliest
+        local earliest=nil
         for _,row in ipairs(state.volumeCandidates) do
             local a=row.actor
             local p=A.position(a)
@@ -423,7 +423,9 @@ function M.attach(A,game)
                             if A.call(row.obstacle,"Touches",clr(inside))==true then
                                 local fraction=(entry+epsilon)/travelLength
                                 local actual=add(start,mul(step,fraction))
-                                local correction
+                                -- MoonSharp may reuse a local slot inside this loop.
+                                -- A stationary proxy must never inherit a prior offset.
+                                local correction=nil
                                 local applicable=true
                                 if relativeProxy and length(move)>1e-8 then
                                     local transform=A.field(row.obstacle,"transform")
@@ -444,7 +446,7 @@ function M.attach(A,game)
             end
         end
         if earliest then
-            local changed
+            local changed=nil
             if earliest.correction then
                 change(state,earliest.correction.transform,"localPosition",clr(earliest.correction.position))
                 changed=#state.changes
@@ -601,7 +603,7 @@ function M.attach(A,game)
             local radius=not size and A.field(shape,"radius") or nil
             if origin and rotation and (size or finite(radius)) then
                 local from=clr(sub(origin,mul(direction,backup)))
-                local yes,hit
+                local yes,hit=nil,nil
                 tested=tested+1
                 if size then
                     local half={x=math.abs(size.x*scale.x)*0.5,y=math.abs(size.y*scale.y)*0.5,z=math.abs(size.z*scale.z)*0.5}

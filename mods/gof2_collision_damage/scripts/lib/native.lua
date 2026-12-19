@@ -94,7 +94,11 @@ function M.attach(A,game)
         return math.max(config.minMass,math.min(config.maxMass,math.exp(w)))
     end
     function A.nativePlayerVelocity(collision)
-        return vec(A.call(collision,"Velocity")) or {x=0,y=0,z=0}
+        local velocity=vec(A.call(collision,"Velocity"))
+        -- Keep the existing physics fallback, but distinguish a failed
+        -- bridge read from a valid stationary ship in the diagnostic event.
+        if not velocity then return {x=0,y=0,z=0},false end
+        return velocity,true
     end
     function A.nativeVelocity(original,collision)
         if replayCollision==collision and replayVelocity then return clr(replayVelocity) end
@@ -126,6 +130,7 @@ function M.attach(A,game)
         if A.field(a.object,"Asleep",false) or A.field(a.object,"parked",false)
             or A.field(a.object,"frozen",false) then return {x=0,y=0,z=0} end
         local scripted=A.field(a.object,"scriptedSpeed",-1)
+        if not finite(scripted) then scripted=-1 end
         if scripted<0 and A.field(A.field(a.object,"Hp"),"empDisabled",false) then return {x=0,y=0,z=0} end
         if A.field(a.object,"es2FlownFrame",-2)==A.frame() then
             local v=vec(A.field(a.object,"es2Vel")); if v then return mul(v,0.05) end
@@ -133,12 +138,16 @@ function M.attach(A,game)
         local observed=vec(A.field(a.object,"smepObservedVelocity"))
         if observed and length(observed)>0.01 then return mul(observed,50) end
         local speed=scripted
-        if not finite(speed) or speed<0 then
-            speed=A.field(a.object,"speed",0)*A.field(A.field(a.object,"slow"),"SpeedFactor",1)
+        if speed<0 then
+            local raw=A.field(a.object,"speed")
+            if not finite(raw) then return {x=0,y=0,z=0},false end
+            speed=raw*A.field(A.field(a.object,"slow"),"SpeedFactor",1)
                 *A.field(a.object,"roleSpeedFactor",1)*A.field(a.object,"RolePace",1)*A.field(a.object,"crewPace",1)
         end
+        if speed==0 then return {x=0,y=0,z=0} end
         local forward=vec(A.field(a.transform,"forward"))
-        return forward and finite(speed) and mul(forward,speed*50) or {x=0,y=0,z=0}
+        if not forward or not finite(speed) then return {x=0,y=0,z=0},false end
+        return mul(forward,speed*50)
     end
     function A.nativeShapes(collision)
         local count=A.field(collision,"SmepShapeCount",0)

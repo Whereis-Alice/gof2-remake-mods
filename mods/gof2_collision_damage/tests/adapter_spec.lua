@@ -53,8 +53,8 @@ classes["UnityEngine.Vector3"]={__new=v}
 classes["UnityEngine.Time"]={frameCount=1,deltaTime=0.016}
 classes["UnityEngine.Physics"]={SyncTransforms=function() counters.sync=counters.sync+1 end}
 classes["GoF2Remake.Data.Session"]={ShipIndex=7}
-local ship={index=7,armor=320}
-local db={Ship=function(_,index) check(index==7,"ship index reaches database"); return ship end}
+local ship={index=7,armor=207}
+local db={Ship=function() counters.catalog=(counters.catalog or 0)+1; return ship end}
 classes["GoF2Remake.Data.Database"]={Shared=db}
 local impactAssets={hitShield={"shield-hit"},hitArmor={"armor-hit"},hitHull={"hull-hit"}}
 classes["GoF2Remake.Flight.CombatAssets"]={
@@ -62,9 +62,7 @@ classes["GoF2Remake.Flight.CombatAssets"]={
     Pick=function(clips) return clips and clips[1] end,
 }
 classes["GoF2Remake.Flight.Sfx"]={PlayAt=function(clip,position,gain) sfxEvents[#sfxEvents+1]={clip=clip,position=position,gain=gain} end}
-classes["GoF2Remake.Modding.ModShipKits"]={Armor=function(s,fallback)
-    check(s==ship and fallback==0,"base hull uses ship definition"); return s.armor
-end}
+classes["GoF2Remake.Modding.ModShipKits"]={Armor=function(s) return s.armor end}
 classes["GoF2Remake.Modding.ModCapitalShips"]={Measure=function()
     counters.measure=counters.measure+1; error("vertex measurement must never be used by 1.0.1")
 end}
@@ -142,9 +140,26 @@ check(pose and #pose.shapes==2,"native player slice boxes reused")
 check(counters.hull==0 and counters.measure==0,"native slices never inspect mesh vertices")
 check(near(pose.shapes[1].center.x,5) and near(pose.shapes[1].center.y,23) and near(pose.shapes[1].center.z,43),"native slices transformed once")
 check(pose.shapes[1].half.x==4 and pose.shapes[1].half.y==9 and pose.shapes[1].half.z==16,"scale applied once")
-check(pose.position.x==10 and pose.baseHull==320,"root movement and bare hull separated")
+check(pose.position.x==10 and pose.baseHull==500,"live maximum hull replaces the unmodified catalog hull")
+local live=health.Hp
+health.Hp={hull=241,maxHull=327,armor=50,maxArmor=160,shield=264,maxShield=280}
+local impact=A.collisionSnapshot(pa)
+check(impact.maxHull==327 and impact.maxArmor==160 and impact.hull==241,
+    "player configuration follows PlayerHealth even if a different target pool is attached")
+check(A.baseHull(pa)+A.baseArmor(pa)==487 and counters.catalog==nil,
+    "reinforced hull and installed armor count once, without catalog or shield points")
+health.Hp.maxHull=367; health.Hp.maxArmor=200
+check(A.baseHull(pa,impact)+A.baseArmor(pa,impact)==487,
+    "the captured maxima cannot drift while the damage request is being built")
+check(A.baseHull(pa)+A.baseArmor(pa)==567,"subsequent impacts see changed maxima")
+health.Hp=nil
+check(A.baseHull(pa)==500 and A.baseArmor(pa)==600,"target pools cover an absent PlayerHealth.Hp")
+playerTarget.hitpoints=nil
+check(A.baseHull(pa)==500 and A.baseArmor(pa)==0 and A.collisionSnapshot(pa).maxHull==-1,
+    "missing live pools use native target.maxHp without fabricating HUD maxima")
+playerTarget.hitpoints=live; health.Hp=live
 playerTarget.hitpoints.maxArmor=99999; playerTarget.hitpoints.maxShield=999999
-check(A.baseHull(pa)==320,"defense equipment does not grow collision reference")
+check(A.baseHull(pa)==500,"defense equipment does not alter the hull maximum")
 check(A.baseArmor(pa)==99999,"player maximum armor is read separately from shield")
 A.pose(pa); check(counters.hull==0,"player geometry cache reused")
 local a1,a2,a3=A.npc(npc1),A.npc(npc2),A.npc(npc3)

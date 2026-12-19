@@ -15,7 +15,7 @@ function M.new(A,config,unused,balance)
     local R={adapter=A,config=config,ready=false,clock=0,generation=0,pairs={},frame=nil,
         nativeContext=nil,path=nil,target=nil,hullContactAnchor=nil,
         statistics={frames=0,contacts=0,hits=0,errors=0,nativeTests=0,bufferReads=0,volumeQueries=0,rams=0,skillTests=0,teleports=0,unmatchedHullRams=0}}
-    local player,playerVelocity,active
+    local player,playerVelocity,playerSpeedKnown,active
     local nativeFallbacks
     local hitListeners={}
     local guidedContactClassifier
@@ -61,7 +61,7 @@ function M.new(A,config,unused,balance)
         if not finite(dt) or dt<=0 or dt>0.25 or not R.active() then return false end
         player=A.player()
         if not A.playerAllowed(player) or A.id(player.collision)~=A.id(collision) then return false end
-        playerVelocity=A.nativePlayerVelocity(collision)
+        playerVelocity,playerSpeedKnown=A.nativePlayerVelocity(collision)
         active=true; R.statistics.frames=R.statistics.frames+1
         return true
     end
@@ -99,6 +99,16 @@ function M.new(A,config,unused,balance)
             loss(detail.enemyConfig,"armor"),loss(detail.enemyConfig,"maxArmor"),
             loss(detail.enemyConfig,"hull"),loss(detail.enemyConfig,"maxHull"),detail.enemySpeed)
     end
+    -- Both the formula and the HUD use the very same pre-damage maxima.
+    -- An unavailable diagnostic snapshot must not interrupt settlement.
+    local function impactInputs(actor)
+        local snapshot
+        if A.collisionSnapshot then
+            local ok,result=pcall(A.collisionSnapshot,actor)
+            if ok and type(result)=="table" then snapshot=result end
+        end
+        return A.baseHull(actor,snapshot)+A.baseArmor(actor,snapshot),snapshot
+    end
     local function hit(a,pushNormal)
         if not active or not a or not A.npcAllowed(a) then return false end
         local normal=vec(pushNormal)
@@ -111,22 +121,19 @@ function M.new(A,config,unused,balance)
         if pair.latched or R.clock-pair.last<R.config.graceSeconds then return true end
         pair.latched=true
         local pv=playerVelocity or {x=0,y=0,z=0}
-        local nv=A.nativeNpcVelocity(a)
-        if length(pv)>R.config.teleportSpeedMps or length(nv)>R.config.teleportSpeedMps then
+        local nv,enemySpeedKnown=A.nativeNpcVelocity(a)
+        local playerSpeed,enemySpeed=length(pv),length(nv)
+        if playerSpeed>R.config.teleportSpeedMps or enemySpeed>R.config.teleportSpeedMps then
             R.statistics.teleports=R.statistics.teleports+1; return true
         end
         local n=mul(normal,-1)
         local speed=math.max(0,dot(sub(pv,nv),n))
-        local playerHealth=A.baseHull(player)+A.baseArmor(player)
-        local enemyHealth=A.baseHull(a)+A.baseArmor(a)
+        local playerHealth,playerConfig=impactInputs(player)
+        local enemyHealth,enemyConfig=impactInputs(a)
         local detail=balance.calculateDetailed(speed,weight(player),weight(a),playerHealth,enemyHealth,R.config)
-        detail.playerSpeed,detail.enemySpeed=length(pv),length(nv)
-        if A.collisionSnapshot then
-            local ok,snapshot=pcall(A.collisionSnapshot,player)
-            if ok then detail.playerConfig=snapshot end
-            ok,snapshot=pcall(A.collisionSnapshot,a)
-            if ok then detail.enemyConfig=snapshot end
-        end
+        detail.playerConfig,detail.enemyConfig=playerConfig,enemyConfig
+        detail.playerSpeed=playerVelocity and playerSpeedKnown~=false and playerSpeed or -1
+        detail.enemySpeed=enemySpeedKnown~=false and enemySpeed or -1
         local dp,dn=detail.requestedA,detail.requestedB
         -- Native grace is per player, while pair latching is per enemy. Honor
         -- it before applying our player-side request as well: a previous

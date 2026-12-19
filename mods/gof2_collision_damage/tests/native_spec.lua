@@ -181,6 +181,22 @@ return function(Native)
   Native.attach(A,game);f.A=A
   return f
  end
+ do
+  local test=fixture()
+  test.velocity=v()
+  local velocity,known=test.A.nativePlayerVelocity(test.collision)
+  check(known==true and velocity.x==0,"native zero velocity identifies a stationary player")
+  test.failCall="Velocity"
+  velocity,known=test.A.nativePlayerVelocity(test.collision)
+  check(known==false and velocity.x==0,"missing bridge velocity is flagged despite the physics fallback")
+  local actor=test.actor(2)
+  actor.object.speed=nil
+  velocity,known=test.A.nativeNpcVelocity(actor)
+  check(known==false and velocity.x==0,"NPC speed read failure is distinguishable from a parked NPC")
+  actor.object.parked=true
+  velocity,known=test.A.nativeNpcVelocity(actor)
+  check(known~=false and velocity.x==0,"a parked NPC has a known zero speed")
+ end
  local f=fixture();local a,c=f.actor(2)
  local oldSize=f.shape.size;local state=f.A.nativePrepare(f.collision,f.player,f.config,0)
  check(a.target.hull.obstacle and f.all.Count==0,"Exact enables native hull contact without joining NPC avoidance list")

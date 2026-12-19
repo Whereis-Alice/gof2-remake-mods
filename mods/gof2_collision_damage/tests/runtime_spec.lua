@@ -128,6 +128,49 @@ return function(Runtime,geometry,balance,mainSource)
  near(snapshotEvent[31],50,"player flight speed uses the full velocity vector magnitude in m/s")
  near(snapshotEvent[38],12,"enemy flight speed is not converted a second time")
  check(f.snapshotReads==2,"one configuration snapshot per side is sufficient")
+ -- Reproduce the HUD report with live maxima, a stationary player and an
+ -- oblique enemy approach. Exercise the real adapter and balance together.
+ do
+  local bridge=require("lib.adapter").new({})
+  local function scene()
+   local case=fixture()
+   case.adapter.baseHull=bridge.baseHull
+   case.adapter.baseArmor=bridge.baseArmor
+   case.adapter.collisionSnapshot=bridge.collisionSnapshot
+   case.player.mass=1.97;case.enemy.mass=2.91
+   case.player.velocity=v();case.enemy.velocity=v(-49.3,math.sqrt(100^2-49.3^2))
+   case.player.target.hitpoints={shield=264,maxShield=280,armor=160,maxArmor=160,hull=327,maxHull=327}
+   case.player.health={Hp=case.player.target.hitpoints}
+   case.enemy.target.hitpoints={shield=0,maxShield=0,armor=0,maxArmor=0,hull=462,maxHull=520}
+   return case
+  end
+  local case=scene()
+  case.next(true)
+  local data=case.events[1].args
+  check(data[4]==487 and data[4]==data[28]+data[30],"player H includes 327 upgraded hull and 160 armor")
+  check(data[5]==520 and data[5]==data[35]+data[37],"enemy H uses maximum hull despite earlier damage")
+  near(data[1],49.3,"only the closing component contributes on an oblique contact")
+  near(data[31],0,"a genuine zero speed is preserved")
+  near(data[38],100,"full enemy speed is distinct from its closing component")
+  near(case.damage[2].amount,138.86221222803212,"player submission uses live maxima")
+  near(case.damage[1].amount,82.58826030736134,"enemy submission is unchanged")
+  case=scene()
+  case.runtime.setGuidedContactClassifier(function() return true end)
+  case.next(true)
+  check(#case.events==0,"guided contact does not enter the manual diagnostic HUD")
+  near(case.damage[2].amount,138.86221222803212,"guided and manual collisions use the same live maxima")
+  case=scene()
+  case.adapter.collisionSnapshot=function() error("snapshot failed") end
+  case.next(true)
+  near(case.damage[2].amount,138.86221222803212,"fallback uses live maxima after a diagnostic failure")
+  check(case.events[1].args[30]==-1,"failed snapshot remains explicitly unavailable")
+  case=scene()
+  case.adapter.nativePlayerVelocity=function() return v(),false end
+  case.adapter.nativeNpcVelocity=function() return v(),false end
+  case.next(true)
+  check(case.events[1].args[31]==-1 and case.events[1].args[38]==-1,
+   "unreadable flight speeds never masquerade as stationary ships")
+ end
  f=fixture();f.next(true)
  check(f.damage[1].actor==f.enemy and not f.damage[1].byNpc,"player ram keeps kill attribution")
  check(f.damage[2].actor==f.player and f.damage[2].byNpc,"player harm uses NPC attribution")

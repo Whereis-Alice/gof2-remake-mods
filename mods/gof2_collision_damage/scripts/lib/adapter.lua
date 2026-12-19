@@ -202,23 +202,20 @@ function M.new(game)
         end
         return registryRows
     end
-    function A.baseHull(actor)
-        if actor.kind=="player" then
-            local db=A.field("GoF2Remake.Data.Database","Shared")
-            local index=A.field("GoF2Remake.Data.Session","ShipIndex")
-            local ship=index~=nil and A.call(db,"Ship",index) or nil
-            local value=ship and A.call("GoF2Remake.Modding.ModShipKits","Armor",ship,0) or nil
-            if finite(value) and value>0 then return value end
-        end
-        -- NPC spawn hull is the instance's configured hull, not its shield or remaining HP.
-        local hp=A.field(actor.target,"hitpoints")
-        local value=A.field(hp,"maxHull",A.field(actor.target,"maxHp",0))
+    -- PlayerCollision.Ram uses the live pool. Its maximum already includes
+    -- hull upgrades and career effects that the ship definition omits.
+    local function healthPools(actor)
+        if not actor then return nil end
+        return actor.kind=="player" and A.field(actor.health,"Hp") or A.field(actor.target,"hitpoints")
+    end
+    function A.baseHull(actor,snapshot)
+        local value=snapshot and snapshot.maxHull or A.field(healthPools(actor),"maxHull")
+        if not finite(value) or value<=0 then value=A.field(actor.target,"maxHp") end
         if not finite(value) or value<=0 then return 0 end
         return math.min(value,2147483647)
     end
-    function A.baseArmor(actor)
-        local hp=actor.kind=="player" and A.field(actor.health,"Hp") or A.field(actor.target,"hitpoints")
-        local value=A.field(hp,"maxArmor",0)
+    function A.baseArmor(actor,snapshot)
+        local value=snapshot and snapshot.maxArmor or A.field(healthPools(actor),"maxArmor")
         if not finite(value) or value<0 then return 0 end
         return math.min(value,2147483647)
     end
@@ -335,8 +332,7 @@ function M.new(game)
     -- Diagnostic values are captured before either damage call. Unknown data
     -- stays -1 rather than being shown as an empty shield or missing armor.
     function A.collisionSnapshot(a)
-        local hp=A.field(a and a.target,"hitpoints")
-        if not hp and a and a.kind=="player" then hp=A.field(a.health,"Hp") end
+        local hp=healthPools(a)
         local result={}
         for _,key in ipairs({"shield","maxShield","armor","maxArmor","hull","maxHull"}) do
             local value=A.field(hp,key)

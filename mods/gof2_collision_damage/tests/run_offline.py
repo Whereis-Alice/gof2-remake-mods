@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import zipfile
 import json
 import pathlib
@@ -19,12 +20,15 @@ def main() -> None:
     if args.dependency_dir:
         sys.path.insert(0, str(args.dependency_dir.resolve()))
     from lupa.lua52 import LuaRuntime, lua_type
+    from PIL import Image
 
     root = pathlib.Path(__file__).resolve().parents[1]
     manifest = json.loads((root / "mod.json").read_text(encoding="utf-8-sig"))
     assert manifest["id"] == "gof2_collision_damage"
     assert manifest["name"] == "GoF2 Re 冲撞作战系统"
-    assert manifest["version"] == "2.0.0"
+    assert manifest["version"] == "2.1.0"
+    assert manifest["version"] in (root/"scripts/main.lua").read_text(encoding="utf-8-sig")
+    assert f'{manifest["name"]} {manifest["version"]}.zip' in (root/"README.md").read_text(encoding="utf-8-sig")
     preview = (root / manifest["preview"]).read_bytes()
     assert preview[:8] == b"\x89PNG\r\n\x1a\n"
     assert struct.unpack(">II", preview[16:24]) == (640, 360)
@@ -39,6 +43,14 @@ def main() -> None:
         assert f"启动距离{range_m}米" in item["description"]["zh"]
         icon = (root / item["icon"]).read_bytes()
         assert icon.startswith(b"\x89PNG") and struct.unpack(">II", icon[16:24]) == (180,88)
+        with Image.open(io.BytesIO(icon)) as im:
+            assert im.mode == "RGBA" and im.size == (180,88)
+            alpha = im.getchannel("A")
+            assert all(alpha.getpixel((x,y)) == 0 for x in (0,179) for y in (0,87))
+            assert sum(alpha.histogram()[10:239]) > 8000
+            assert alpha.getpixel((90,44)) == 255
+            r,g,b,a = im.getpixel((94,3))
+            assert 0 < a < 220 and g > max(r,b)
         assert radius == range_m*20
         assert f"{range_m} m" in item["description"]["en"]
     assert len({(root / item["icon"]).read_bytes() for item in items}) == 3
@@ -70,6 +82,7 @@ def main() -> None:
         pos = content.index(b"\x01vorbis")+11
         assert content[pos] == 1 and struct.unpack_from("<I",content,pos+1)[0] == 48000
     assert len(audio) == 7 and len(textures) == 4
+    assert (bank["absorbSound"],bank["furySound"],bank["hitSound"]) == (["fx/shield.ogg"],["fx/armor.ogg"],["fx/hull.ogg"])
     assert {p.name for p in (root/"fx").iterdir()} == audio | textures | {"ram.json"}
     for item, speed in zip(items, (360, 450, 540)):
         assert f"{speed}米/秒" in item["description"]["zh"]
@@ -84,7 +97,7 @@ def main() -> None:
     loaded = lua.globals().package.loaded
     for path in sorted(root.rglob("*.lua")):
         lua.compile(path.read_text(encoding="utf-8-sig"), name=str(path))
-    for name in ("geometry", "balance", "native", "adapter", "runtime", "guidance", "feedback", "ram_equipment"):
+    for name in ("geometry", "balance", "native", "adapter", "runtime", "guidance", "feedback", "recovery", "ram_equipment"):
         source = (root / f"scripts/lib/{name}.lua").read_text(encoding="utf-8-sig")
         loaded[f"lib.{name}"] = lua.execute(source, name=f"lib.{name}")
     loaded["tests.equipment_fixture"] = lua.execute((root/"tests/equipment_fixture.lua").read_text(encoding="utf8"), name="fixture")
@@ -93,7 +106,7 @@ def main() -> None:
         assert spec.key == manifest["id"]+":"+item["id"]
         assert spec.range*20 == item["stats"]["deviceRadius"] and spec.duration*1000 == item["stats"]["deviceDurationMs"]
     total = 0
-    suites = ["balance", "geometry", "adapter", "native", "runtime", "guidance", "equipment", "feedback", "flight"]
+    suites = ["balance", "geometry", "adapter", "native", "runtime", "guidance", "equipment", "recovery", "feedback", "flight"]
     if (root / "tests/performance_spec.lua").is_file():
         suites.append("performance")
     for name in suites:
@@ -105,7 +118,7 @@ def main() -> None:
         elif name == "flight":
             simulator = result
             result = simulator(loaded["lib.ram_equipment"],False)
-            reports = {"2.0.0":result.results}
+            reports = {manifest["version"]:result.results}
             if args.baseline:
                 assert hashlib.sha256(args.baseline.read_bytes()).hexdigest()=="d8242f87a7924cdd03ff2b1eb31ad63508c25480455b364094c4f0d19cabde99"
                 with zipfile.ZipFile(args.baseline) as archive:

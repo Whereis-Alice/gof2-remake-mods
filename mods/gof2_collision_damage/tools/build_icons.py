@@ -2,7 +2,7 @@
 import argparse
 import math
 from pathlib import Path
-from PIL import Image,ImageDraw,ImageFilter,ImageChops
+from PIL import Image,ImageDraw,ImageFilter
 import numpy as np
 
 OUT=Path(__file__).resolve().parents[1]/"icons"
@@ -25,14 +25,36 @@ bright=(211,224,224)
 brass=(200,107,38)
 
 
+def equipment_plate():
+    """Translucent green equipment stripes, in native 180 x 88 coordinates."""
+    y,x=(np.mgrid[0:H,0:W].astype(np.float32)+.5)/S
+    diagonal=x+y*math.tan(math.pi/6)
+    band=(diagonal-36.6)%46 < 20.5
+    # The illuminated bands fade towards the sides. The gaps darken
+    # the inventory row slightly, including when the row is selected.
+    ramp=np.clip(1-np.abs((x-96)/92),0,1)
+    centre=ramp*ramp*(3-2*ramp)
+    bright=np.interp(x,[0,12,31,54,84,102,126,153,180],
+                     [.01,.13,.34,.62,.95,1,.88,.49,.01])
+    scan=np.cos((y-3.05)*math.pi/2)
+    glow=bright*(1+.091*scan)
+    soft=centre*(1+.15*scan)
+    # Independent alpha in the lit and shaded bands lets the hangar
+    # background show through on both the list and detail views.
+    alpha=np.where(band,.035+.54*glow,.14+.30*soft)
+    rgb=np.empty((H,W,3),dtype=np.float32)
+    rgb[:,:,0]=np.where(band,94,69*soft/alpha*.44)
+    rgb[:,:,1]=np.where(band,204,136*soft/alpha*.44)
+    rgb[:,:,2]=np.where(band,128,78*soft/alpha*.44)
+    edge=(x>=1)&(x<=179)&(y>=1)&(y<=87)
+    edge&=(diagonal>=10.5)&(diagonal<=220.5)
+    alpha*=edge
+    return Image.fromarray(np.uint8(np.dstack((rgb,255*alpha)).clip(0,255)))
+
+
 def render(tier):
     tint=[(48,208,245),(75,236,167),(255,161,46)][tier-1]
-    y,x=np.mgrid[0:H,0:W]/S
-    g=np.exp(-((x-91)/69)**2-((y-41)/34)**2)
-    sky=np.array([5,12,21])+np.dstack([g*16,g*34,g*48])
-    sky+=((x+y*1.3)%11<.25)[:,:,None]*4
-    sky+=np.random.default_rng(213).normal(0,1,(H,W,1))
-    im=Image.fromarray(np.uint8(np.clip(sky,0,255)))
+    im=Image.new("RGBA",(W,H))
     draw=ImageDraw.Draw(im)
     faces=[]
     def pos(axial,r,a):
@@ -108,27 +130,31 @@ def render(tier):
     for _,points,col,emissive in sorted(faces,key=lambda f:f[0]):
         draw.polygon(points,col)
         glow.polygon(points,fill=col if emissive else (0,0,0))
+    tile=equipment_plate()
+    shadow=Image.new("RGBA",(W,H),(0,0,0,0))
+    shadow.putalpha(im.getchannel("A").filter(ImageFilter.GaussianBlur(S*1.35)).point(lambda a:int(a*.50)))
+    tile.alpha_composite(shadow,(0,round(S*1.6)))
+    tile.alpha_composite(im)
+    # Add the equipment's bloom in premultiplied colour before the final
+    # resample, so the outline stays clean over different inventory tints.
+    pixels=np.asarray(tile,dtype=np.float32)
+    alpha=pixels[:,:,3:]/255
+    rgb=pixels[:,:,:3]*alpha
     for radius,gain in [(2.6,.49),(6,.41)]:
-        im=ImageChops.add(im,emission.filter(ImageFilter.GaussianBlur(S*radius)).point(lambda x:int(gain*x)))
-    draw=ImageDraw.Draw(im)
-    for pad,col,stroke in [(0,(6,13,22),2),(1,(97,137,158),1),(2,(20,40,57),.6)]:
-        draw.rounded_rectangle((pad*S,pad*S,W-1-pad*S,H-1-pad*S),radius=4*S,outline=col,width=round(stroke*S))
-    for j in range(tier):
-        x=9+j*9
-        draw.polygon([(x*S,20*S),((x+4)*S,8*S),((x+10)*S,8*S),((x+6)*S,20*S)],fill=tint)
-    for j in range(3):
-        x=151+j*6
-        draw.line((x*S,79*S,(x+2)*S,75*S),fill=(74,112,129),width=2*S)
-    return im.resize((180,88),Image.Resampling.LANCZOS)
+        rgb+=np.asarray(emission.filter(ImageFilter.GaussianBlur(S*radius)),dtype=np.float32)*gain
+    alpha=np.maximum(alpha,rgb.max(axis=2,keepdims=True)/255).clip(0,1)
+    rgba=np.concatenate((rgb/np.maximum(alpha,1e-6),alpha*255),axis=2)
+    tile=Image.fromarray(np.uint8(np.clip(rgba,0,255)))
+    return tile.resize((180,88),Image.Resampling.LANCZOS)
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--preview",type=Path)
     args=parser.parse_args()
-    strip=Image.new("RGB",(3*188+8,104),(4,10,19))
+    strip=Image.new("RGBA",(3*188+8,104),(18,55,72,255))
     for tier in (1,2,3):
         item=render(tier)
         item.save(OUT/f"ram_{tier}.png",optimize=True)
-        strip.paste(item,((tier-1)*188+8,8))
-    if args.preview: strip.save(args.preview)
+        strip.alpha_composite(item,((tier-1)*188+8,8))
+    if args.preview: strip.convert("RGB").save(args.preview)

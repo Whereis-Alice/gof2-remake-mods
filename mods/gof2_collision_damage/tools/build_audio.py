@@ -146,7 +146,35 @@ def hull():
     return y
 
 
+def contact_front(name, wave):
+    """Cabin impulse that reads above drive rumble on small speakers.
+
+    Each surface has a different onset and reflection pattern. Re-use the
+    tail of the physical model, with no random changes to the other clips.
+    """
+    t = np.arange(len(wave))/SR
+    if name == "shield":
+        # Fast capacitive arc and a much softer return.
+        p = .92*drop(t, 1382, 2410, .019)*pulse(t, .051, .00045)
+        p += .52*drop(t-.036, 1847, 981, .024)*pulse(t-.036, .06, .0009)
+    else:
+        # Short resonances from the strike and the mounting frame. Slower,
+        # detuned returns on hull as the internal bulkheads crumple.
+        armor_hit = name == "armor"
+        echoes = [(0,1,1),(.048,.76,.86)] if armor_hit else [(0,1,1),(.053,.66,.73),(.118,.38,.61)]
+        tones = [(689,.56),(1491,.91),(2542,.57),(3901,.3)] if armor_hit else [
+            (543,.64),(1281,1.00),(2213,.73),(3157,.56)]
+        p = np.zeros_like(wave)
+        for delay,level,pitch in echoes:
+            u = t-delay
+            for i,(hz,amp) in enumerate(tones):
+                p += level*amp*drop(u,hz*pitch,hz*.045,.012)*pulse(u,.089/(1+.15*i),.00048)
+    return wave + np.std(wave)*1.65*p
+
+
 def render(name, wave):
+    if name in ("shield", "armor", "hull"):
+        wave = contact_front(name, wave)
     y = wave - np.mean(wave)
     if name != "burn":
         y *= np.clip(np.arange(len(y))[::-1]/(SR*.041),0,1)
@@ -164,8 +192,8 @@ def render(name, wave):
     return x
 
 
-def audition(audio,path):
-    y = np.zeros_like(timeline(10.5))
+def audition(audio,path,hits_only=False):
+    y = np.zeros_like(timeline(5.15 if hits_only else 10.5))
     def place(name,at,gain,duration=None):
         x = audio[name]
         if duration:
@@ -173,14 +201,16 @@ def audition(audio,path):
             x *= np.clip(np.arange(len(x))/(SR*.082),0,1)*np.clip(np.arange(len(x))[::-1]/(SR*.03),0,1)
         i = round(at*SR)
         y[i:i+len(x)] += x*gain
-    place("prime",.12,.46)
-    place("ignite",.62,.60)
-    place("burn",.62,.27,2.18)
-    place("shield",2.8,.87)
-    place("armor",4.55,.87)
-    place("hull",6.39,.87)
-    place("burn",8.22,.27,1.22)
-    place("vent",9.44,.34)
+    if not hits_only:
+        place("prime",.12,.46)
+        place("ignite",.62,.60)
+        place("burn",.62,.27,2.18)
+        place("burn",8.22,.27,1.22)
+        place("vent",9.44,.34)
+    offset = .12 if hits_only else 2.8
+    place("shield",offset,.94)
+    place("armor",offset+1.75,.97)
+    place("hull",offset+3.59,1.)
     y *= .87/np.max(np.abs(y))
     subprocess.run(["ffmpeg","-loglevel","error","-y","-f","f32le","-ac","1","-ar",str(SR),"-i","-",
                     "-c:a","libmp3lame","-b:a","192k",str(path)],input=y.astype("<f4").tobytes(),check=True)
@@ -189,8 +219,11 @@ def audition(audio,path):
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--preview",type=Path)
+    parser.add_argument("--hits",type=Path,help="shield, armor and hull only, decoded from the final OGGs")
     args=parser.parse_args()
     FX.mkdir(exist_ok=True)
     clips={fn.__name__:render(fn.__name__,fn()) for fn in (prime,ignite,burn,vent,shield,armor,hull)}
     if args.preview:
         audition(clips,args.preview)
+    if args.hits:
+        audition(clips,args.hits,hits_only=True)

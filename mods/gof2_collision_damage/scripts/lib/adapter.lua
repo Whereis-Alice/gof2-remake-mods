@@ -27,6 +27,13 @@ function M.new(game)
         if ok and value~=nil then return value end
         return fallback
     end
+    -- In MoonSharp 3 an empty ... forwarded to a CLR callback can turn
+    -- into a third nil argument. Keep parameterless calls fixed-arity.
+    function A.call0(object,name)
+        local ok,result=pcall(game.call,object,name)
+        if ok then return result end
+        return nil
+    end
     function A.call(object,name,...)
         local ok,value,second,third=pcall(game.call,object,name,...)
         if not ok then return nil end
@@ -52,7 +59,7 @@ function M.new(game)
         if finite(instance) and instance~=0 then return instance end
         local ok,value=pcall(function() return object:GetInstanceID() end)
         if ok and value~=nil then return value end
-        return A.call(object,"GetInstanceID") or tostring(object)
+        return A.call0(object,"GetInstanceID") or tostring(object)
     end
     function A.list(value)
         if type(value)=="table" then return value end
@@ -304,7 +311,7 @@ function M.new(game)
         local vector=game.type("UnityEngine.Vector3").__new(p.x,p.y,p.z)
         game.setField(a.transform,"position",vector)
     end
-    function A.sync() A.call("UnityEngine.Physics","SyncTransforms") end
+    function A.sync() A.call0("UnityEngine.Physics","SyncTransforms") end
     -- Target.Damage receives a request amount, while the game applies it
     -- through shield -> armor -> hull pools (and may apply resistances,
     -- vulnerability or a damage filter).  Capture the synchronous pool
@@ -365,7 +372,7 @@ function M.new(game)
         local layer=report.hull>0 and "hitHull" or report.armor>0 and "hitArmor" or report.shield>0 and "hitShield" or nil
         if not layer then return false end
         if impactAssets==nil then
-            impactAssets=A.call("GoF2Remake.Flight.CombatAssets","Load") or false
+            impactAssets=A.call0("GoF2Remake.Flight.CombatAssets","Load") or false
             if not impactAssets then A.warn("ram-impact-assets","无法读取原版战斗受击音效资源。") end
         end
         if not impactAssets then return false end
@@ -382,7 +389,7 @@ function M.new(game)
         return true
     end
     function A.pushFeedback(a)
-        if a.kind=="player" then A.call(a.collision,"Hit") end
+        if a.kind=="player" then A.call0(a.collision,"Hit") end
     end
     function A.obstacleTarget(obstacle)
         return A.component(obstacle,"GoF2Remake.Flight.Target")

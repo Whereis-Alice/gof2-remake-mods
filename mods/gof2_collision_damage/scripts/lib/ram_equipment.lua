@@ -1,6 +1,7 @@
 -- Inertial guidance equipment. Native Device UI/cooldown and native flight move.
 -- This module never calls Target.Damage, moves NPCs, or scans the fleet.
 local Guidance=require("lib.guidance")
+local Recovery=require("lib.recovery")
 local M={}
 M.specs={
     {key="gof2_collision_damage:inertial_ram_1",speed=360,maxSpeed=900,range=2400,turnRate=5.1,duration=15,charge=0.5,boostFactor=2.8,soundSlot=1},
@@ -21,6 +22,7 @@ function M.new(game,A,R,specs)
     specs=specs or M.specs
     local E={ready=true,turnReady=true,state=nil,pendingUse=nil,last="待机",statistics={started=0,hits=0,cancelled=0,errors=0}}
     local Vector=game.type("UnityEngine.Vector3")
+    local recovery=Recovery.new(game,A)
     local function clr(v) return Vector.__new(v.x,v.y,v.z) end
     local indices,lookedUp={},false
     local function field(o,k,default) return A.field(o,k,default) end
@@ -204,40 +206,58 @@ function M.new(game,A,R,specs)
             if not ok and not first then first=err end
         end
         local model=field(s.ship,"Model")
-        if model==s.model and s.throttleWritten~=nil and sameNumber(field(model,"Throttle"),s.throttleWritten) then
+        local ownThrottle=model==s.model and s.throttleWritten~=nil and sameNumber(field(model,"Throttle"),s.throttleWritten)
+        if ownThrottle then
             local ok,err=pcall(call,s.ship,"SetThrottle",s.oldThrottle)
             if not ok and not first then first=err end
         end
-        -- Native autopilot synchronizes free velocity to its imposed drive speed.
-        -- Return the former free velocity only while it is still that native
-        -- drive vector, not after another controller has supplied a new one.
-        if ownDrive and s.freeFlight and model==s.model and s.oldFree then
+        local respond=s.response and not first and ownDrive and ownThrottle and
+            field(model,"FreeFlight",false)==s.freeFlight and recovery.pilotControl(s.ship)
+        -- A confirmed strike returns its residual velocity directly to free
+        -- flight. An abort still returns the pre-dash vector. Never replace
+        -- a velocity another controller already supplied.
+        local retry=s.pendingFree
+        s.pendingFree=nil
+        if (ownDrive or (retry and recovery.pilotControl(s.ship))) and s.freeFlight
+                and model==s.model and s.oldFree then
             local current=vec(field(model,"FreeVelocity"))
             local forward=vec(field(field(s.ship,"transform"),"forward"))
             local units=field(s.ship,"metersPerUnit",0.05)
             if current and forward and finite(units) and units>0 then
-                local expected=mul(forward,s.driveWritten/(units*1000))
+                local expected=retry or mul(forward,s.driveWritten/(units*1000))
                 if len(sub(current,expected))<1e-4 then
-                    local ok,err=pcall(set,model,"FreeVelocity",s.oldFree)
-                    if not ok and not first then first=err end
+                    local velocity=s.oldFree
+                    if respond then velocity=clr(mul(s.response.velocity,1/(units*1000))) end
+                    local ok,err=pcall(set,model,"FreeVelocity",velocity)
+                    if not ok then
+                        -- DriveMs may already be restored on retry. Only
+                        -- reclaim the exact vector we failed to release.
+                        s.pendingFree=expected
+                        if not first then first=err end
+                    end
                 end
             end
         end
         if first then error(first) end
+        return respond and not s.freeFlight
     end
     function E.stop(reason,cancelRules)
         local s=E.state
         if not s then return end
         E.state=nil
         if cancelRules~=false and s.rules then
-            local ok,err=pcall(call,s.rules,"Cancel")
+            local ok,err=pcall(game.call,s.rules,"Cancel")
             if not ok then warn("冲撞器冷却切换失败："..tostring(err)) end
         end
         local cleared,clearError=pcall(R.clearPriority,s.target)
-        local ok,err=pcall(restore,s)
+        local ok,beginRecovery=pcall(restore,s)
         if not ok then
+            s.response=nil
             E.pendingRestore=s
-            warn("冲撞器还原失败："..tostring(err))
+            warn("冲撞器还原失败："..tostring(beginRecovery))
+        elseif beginRecovery then
+            local pass,errorText=pcall(recovery.begin,s,rawUnitMetres(s.player))
+            if not pass then recovery.clear();warn(errorText) end
         end
         feedback("finish",s,reason~=nil and not s.hit)
         if not cleared then warn("冲撞器目标租约释放失败："..tostring(clearError)) end
@@ -247,7 +267,7 @@ function M.new(game,A,R,specs)
         local ok,err=pcall(function()
             -- Never borrow the base Fusion Hook shot. When our optional
             -- bank is missing, use only the matching stock booster.
-            local audio=A.call("GoF2Remake.Flight.CombatAudio","Load")
+            local audio=(A.call0 or A.call)("GoF2Remake.Flight.CombatAudio","Load")
             local clips=audio and field(audio,"boosters")
             local slot=spec.soundSlot or 1
             local clip=nil
@@ -295,16 +315,17 @@ function M.new(game,A,R,specs)
         local ok,err=pcall(function()
             local start,reason=check(devices,spec)
             if not start then
-                pcall(call,field(entry,"rules"),"Cancel")
+                pcall(game.call,field(entry,"rules"),"Cancel")
                 notice(reason); return
             end
             -- CanFire is only a probe. A real native activation acquires the
             -- lease, while calibration and active ticks renew it thereafter.
             if not R.priority(start.target,0.6) then
-                pcall(call,field(entry,"rules"),"Cancel")
+                pcall(game.call,field(entry,"rules"),"Cancel")
                 notice("敌舰暂时不能进入碰撞制导。"); return
             end
             leasedTarget=start.target
+            recovery.clear()
             local ship=start.player.object
             local model=field(ship,"Model")
             local s={owner=devices,entry=entry,rules=field(entry,"rules"),spec=spec,player=start.player,
@@ -327,7 +348,7 @@ function M.new(game,A,R,specs)
                 if leasedTarget then pcall(R.clearPriority,leasedTarget) end
                 notice("冲撞器已安全停止：接口异常。")
             end
-            pcall(call,field(entry,"rules"),"Cancel")
+            pcall(game.call,field(entry,"rules"),"Cancel")
         end
     end
     function E.ending(original,devices,entry)
@@ -496,6 +517,10 @@ function M.new(game,A,R,specs)
         call(s.model,"UpdateCruise",true,dt*1000)
     end
     function E.tick(dt)
+        if recovery.active then
+            local ok,err=pcall(recovery.tick,dt,playerAllowed)
+            if not ok then recovery.clear();warn(err) end
+        end
         if E.pendingRestore then
             local s=E.pendingRestore
             local ok=pcall(restore,s)
@@ -506,6 +531,7 @@ function M.new(game,A,R,specs)
         if not ok then warn(err); E.stop("冲撞器已安全停止：飞行接口异常。") end
     end
     function E.reset()
+        recovery.clear()
         E.pendingUse=nil
         E.stop(nil)
         if E.pendingRestore then
@@ -517,7 +543,7 @@ function M.new(game,A,R,specs)
         E.reset(); feedback("reset"); indices={}; lookedUp=false
     end
     function E.status()
-        return {phase=E.state and E.state.phase or E.pendingUse and "pending" or "idle",last=E.last,started=E.statistics.started,
+        return {phase=E.state and E.state.phase or E.pendingUse and "pending" or recovery.active and "recovery" or "idle",last=E.last,started=E.statistics.started,
             hits=E.statistics.hits,cancelled=E.statistics.cancelled,errors=E.statistics.errors}
     end
     function E.isGuidedTarget(targetId)
@@ -531,11 +557,13 @@ function M.new(game,A,R,specs)
         return string.format("实损 %.0f（盾损 %.0f／甲损 %.0f／船体损失 %.0f）",
             report.total,report.shield,report.armor,report.hull)
     end
-    E.unsubscribe=R.onHit(function(target,speed,playerDamage,enemyDamage,targetId,playerReport,enemyReport)
+    E.unsubscribe=R.onHit(function(target,speed,playerDamage,enemyDamage,targetId,playerReport,enemyReport,normal,velocity,loss)
         local s=E.state
+        if recovery.active then recovery.clear() end
         if s and (targetId or A.id(target))==s.targetId then
             if s.phase=="dashing" then
                 s.hit=true
+                s.response=Recovery.response(velocity,normal,loss)
                 E.statistics.hits=E.statistics.hits+1
                 E.stop(string.format("冲撞命中 %.0f m/s；敌舰提交 %.0f，%s；玩家提交 %.0f，%s。",
                     speed or 0,math.max(0,enemyDamage or 0),lossText(enemyReport),

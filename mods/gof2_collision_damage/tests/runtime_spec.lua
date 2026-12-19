@@ -381,14 +381,23 @@ return function(Runtime,geometry,balance,mainSource)
   check(not f.runtime.priority(f.enemy.target,1) and not f.runtime.priorityReady(f.enemy.target),"inactive skill backend refuses priority: "..flag)
  end
  f=fixture();local notifications=0
- local unsubscribe=f.runtime.onHit(function(target,speed,playerRaw,npcRaw,id)
+ local unsubscribe=f.runtime.onHit(function(target,speed,playerRaw,npcRaw,id,pr,er,n,velocity,loss)
   notifications=notifications+1
   check(target==f.enemy.target and #f.damage==2,"hit subscriber runs only after both damage submissions")
   near(speed,100,"subscriber receives native relative speed");near(playerRaw,dp*2,"subscriber receives final player request");near(npcRaw,dn*2,"subscriber receives final NPC request")
+  check(n.x==1 and n.y==0 and n.z==0,"response normal points from player toward enemy")
+  check(velocity.x==100 and velocity.y==0 and loss==50,"recoil receives the same pilot velocity and mass loss as the damage formula")
   local prior=f.runtime.generation;f.runtime.clearPriority(target);check(f.runtime.generation==prior,"subscriber lease clear never changes generation")
  end)
  f.runtime.priority(f.enemy.target,1);f.next(true);check(notifications==1 and not f.proxy and #f.logs==0,"equipment hit callback completes without a swallowed assertion")
  unsubscribe();for i=1,6 do f.next(false) end;f.next(true);check(notifications==1 and #f.damage==4,"hit subscription can be removed without changing collision damage")
+ f=fixture();f.adapter.nativePlayerVelocity=function() return v(),false end;f.enemy.velocity=v(-60)
+ local missing=false
+ f.runtime.onHit(function(_,speed,dp0,dn0,id,pr,er,n,velocity,loss)
+  missing=velocity==nil and speed==60 and loss==30
+ end)
+ f.next(true)
+ check(missing,"missing player velocity cannot trigger artificial recoil on enemy-initiated contact")
  f=fixture();notifications=0;f.runtime.onHit(function() notifications=notifications+1 end)
  f.onDamage=function() f.runtime.reset(true) end;f.next(true)
  check(notifications==0 and #f.damage==1,"scene/epoch change before bilateral completion never notifies equipment")
@@ -433,6 +442,18 @@ return function(Runtime,geometry,balance,mainSource)
   local loaded,err=pcall(assert(load(mainSource,"@scripts/main.lua")))
   for _,name in ipairs(names) do package.loaded[name],package.preload[name]=saved[name][1],saved[name][2] end
   check(loaded,"actual main initializes: "..tostring(err))
+  local preloadCalls=0
+  local fx=f.mainRuntime.feedback
+  local preload=fx.preload
+  fx.preload=function() preloadCalls=preloadCalls+1 end
+  events.station();events.scene();events.space()
+  check(preloadCalls==1,"only entering space initiates the bank preload")
+  f.mode="client";events.space();f.mode="none"
+  check(preloadCalls==1,"multiplayer never initiates the bank preload")
+  local active=f.mainRuntime.active
+  f.mainRuntime.active=function() error("not yet in flight") end
+  check(pcall(events.space) and f.mainRuntime.ready,"preload errors cannot block flight startup")
+  fx.preload=preload;f.mainRuntime.active=active
   local count=0;for _ in pairs(hooks) do count=count+1 end;check(count==10,"four collision and six equipment patches installed")
   for _,name in ipairs({"Attach","CanFire","Fire","End","Use"}) do check(hooks["GoF2Remake.Flight.PlayerDevices."..name]~=nil,"native equipment method is present: "..name) end
   check(signatures["GoF2Remake.Flight.PlayerDevices.Use"]=="int, bool","equipment Use overload is explicit")

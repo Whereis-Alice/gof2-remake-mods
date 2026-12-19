@@ -189,6 +189,16 @@ return function(Native)
   test.failCall="Velocity"
   velocity,known=test.A.nativePlayerVelocity(test.collision)
   check(known==false and velocity.x==0,"missing bridge velocity is flagged despite the physics fallback")
+  test.player.object={Model={FreeFlight=false},transform={forward=v(0,0,1)},SpeedMetersPerSecond=360}
+  velocity,known=test.A.nativePlayerVelocity(test.collision,test.player)
+  check(known and velocity.z==360 and velocity.x==0,"original mode can rebuild actual m/s from the nose and native gauge")
+  test.player.object.Model={FreeFlight=true,FreeVelocity=v(-1,2,7)}
+  test.player.object.metersPerUnit=.05
+  velocity,known=test.A.nativePlayerVelocity(test.collision,test.player)
+  check(known and velocity.x==-50 and velocity.y==100 and velocity.z==350,"free mode preserves inertia and converts raw units exactly once")
+  test.player.object.Model.FreeVelocity=nil
+  velocity,known=test.A.nativePlayerVelocity(test.collision,test.player)
+  check(not known,"missing free vector cannot be faked from the nose gauge")
   local actor=test.actor(2)
   actor.object.speed=nil
   velocity,known=test.A.nativeNpcVelocity(actor)

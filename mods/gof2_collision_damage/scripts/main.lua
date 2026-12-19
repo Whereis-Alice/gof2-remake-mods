@@ -1,4 +1,4 @@
--- GoF2 Re 冲撞作战系统 2.0.0. Lua 5.2 / MoonSharp, single player.
+-- GoF2 Re 冲撞作战系统 2.1.0. Lua 5.2 / MoonSharp, single player.
 local adapter=require("lib.native").attach(require("lib.adapter").new(game),game)
 local balance=require("lib.balance")
 local defaults=game.readJson("data/settings.json") or {}
@@ -132,7 +132,16 @@ game.on("update",function(dt) safe(equipment.tick,dt) end)
 game.on("lateUpdate",function(dt) safe(runtime.tick,dt) end)
 game.on("database",function(db) safe(equipment.database,db) end)
 for _,event in ipairs({"scene","space","station","gameLoaded","playerDestroyed"}) do
-    game.on(event,function() equipment.reset(); runtime.reset(true) end)
+    local enteringSpace=event=="space"
+    game.on(event,function()
+        equipment.reset(); runtime.reset(true)
+        if enteringSpace and runtime.ready and runtime.config.enabled then
+            local ok,err=pcall(function()
+                if runtime.active() then runtime.feedback.preload() end
+            end)
+            if not ok then adapter.warn("ram-audio-preload",err) end
+        end
+    end)
 end
 game.on("stop",function() equipment.ready=false; equipment.reset(); runtime.ready=false; runtime.reset(true) end)
 
@@ -156,9 +165,10 @@ game.addCommand("gof2collision",function(args)
     local s=runtime.statistics
     local n=adapter.nativeStatistics or {}
     local e=equipment.status()
-    local equipmentPhase=e.phase=="pending" and "等待飞行恢复" or e.phase
-    return string.format("冲撞作战系统 2.0.0：%s；接口%s；模式%s；候选 %d；结算 %d；本帧细检 %d/16、体积查询 %d；冲撞器%s；异常 %d。",
+    local phases={pending="等待飞行恢复",recovery="撞后恢复",charging="校准中",dashing="制导中",idle="待机"}
+    local equipmentPhase=phases[e.phase] or e.phase
+    return string.format("冲撞作战系统 2.1.0：%s；接口%s；模式%s；候选 %d；结算 %d；本帧细检 %d/16、体积查询 %d；冲撞器%s；异常 %d。",
         runtime.config.enabled and "开启" or "关闭",runtime.ready and "就绪" or "未接管",
         tostring(n.mode or "未知"),n.candidates or 0,s.hits,s.nativeTests,s.volumeQueries or 0,equipmentPhase,s.errors+(e.errors or 0))
 end)
-adapter.log("2.0.0 已加载。惯性截击制导与双向碰撞已载入。")
+adapter.log("2.1.0 已加载。惯性制导、双向碰撞、撞后余速和座舱命中音已载入。")

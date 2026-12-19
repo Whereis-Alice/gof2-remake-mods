@@ -11,11 +11,20 @@ return function(Feedback)
             look.spec[slot]={kind=slot}
             look[slot]={{sound=slot}}
         end
-        f.particles={};f.sounds={};f.destroyed={};f.loads=0;f.placed=0
+        f.particles={};f.sounds={};f.destroyed={};f.loads=0;f.placed=0;f.sources={}
+        local field=f.A.field
+        f.A.field=function(o,k,v0)
+            if k=="SfxVolume" then return f.volume or 1 end
+            if k=="isActiveAndEnabled" and f.inactiveSpeaker and o==f.sources[1] then return false end
+            if f.inaccessible and o==look and (k=="absorb" or k=="hit" or k=="fury") then return "unreadable" end
+            return field(o,k,v0)
+        end
         f.ship.transform.rotation={w=1}
         function f.game.addComponent(owner,class)
             check(owner==f.ship and class=="UnityEngine.AudioSource","dedicated source only on this ship")
-            f.source={};return f.source
+            local src={}
+            f.sources[#f.sources+1]=src
+            return src
         end
         function f.game.call(o,m,...)
             local a,b,c,d,e,g=...
@@ -34,7 +43,10 @@ return function(Feedback)
                 f.sounds[#f.sounds+1]={sound=a.sound,point=b,volume=c}
             elseif o=="UnityEngine.Object" and m=="Destroy" then
                 f.destroyed[a]=(f.destroyed[a] or 0)+1
-            elseif o==f.source and m=="Play" then f.started=true
+            elseif m=="PlayOneShot" then
+                if f.soundError or f.localError then error("speaker unavailable") end
+                f.sounds[#f.sounds+1]={sound=a.sound,source=o,volume=b}
+            elseif m=="Play" and o.loop then f.source=o;f.started=true
             elseif o==f.source and m=="Stop" then f.stopped=true
             elseif m=="Place" then
                 f.placed=f.placed+1
@@ -79,6 +91,8 @@ return function(Feedback)
         check(f.particles[i].point.x==10 and not f.particles[i].follow,"contact effect stays on corrected surface")
     end
     check(f.particles[1].scale<f.particles[3].scale and f.sounds[1].volume<f.sounds[3].volume,"intensity reflects measured losses")
+    check(#f.sources==1 and f.sounds[4].source==f.sources[1],"repeated impacts reuse one source per pilot")
+    check(f.sources[1].priority==16 and f.sources[1].spatialBlend==0 and f.sources[1].loop==false,"high priority cockpit channel needs no camera attenuation")
     local wide=fixture()
     wide.hull={center=v(2,0,0),half=v(20,3,8),scale=v(1,1,1)}
     wide.impact(armor)
@@ -88,7 +102,36 @@ return function(Feedback)
     f.impact({total=0,hull=100},nil);f.impact(true,false);f.impact(nil,{total=-1,armor=800})
     check(#f.sounds==4 and #f.particles==4,"missing, inconsistent and zero losses are silent")
     f.fx.reset();f.impact(shield)
-    check(f.loads==2,"database reset releases cached effect bank")
+    check(f.loads==2 and f.destroyed[f.sources[1]]==1,"database reset releases cached effect bank and owned source")
+    f=fixture();f.begin();f.charge();f.impact(hull);f.listener(f.target,300,20,90,2,shield,hull)
+    local speaker=f.sounds[3].source
+    check(f.stopped and #f.sounds==3 and speaker and speaker~=f.source,"impact plays on its own voice before drive shutdown")
+    check(not f.destroyed[speaker] and f.destroyed[f.source]==1,"drive shutdown never cuts off the impact")
+    f.fx.reset();check(f.destroyed[speaker]==1,"level exit releases cockpit voice")
+    f=fixture();f.volume=.25;f.impact(hull,shield,600)
+    check(math.abs(f.sounds[1].volume-.25)<1e-5,"cockpit one-shot applies the game volume exactly once")
+    f.volume=0;f.impact(hull)
+    check(#f.sounds==1 and #f.particles==2,"the game mute setting preserves visuals")
+    f=fixture();f.localError=true;f.impact(hull)
+    check(#f.sounds==1 and f.sounds[1].point and not f.sounds[1].source,"failed dedicated speaker falls back to the pool once")
+    f=fixture();f.inactiveSpeaker=true;f.impact(hull)
+    check(#f.sounds==1 and f.sounds[1].point and f.destroyed[f.sources[1]]==1,"disabled source cannot silently consume the hit")
+    f=fixture();f.inaccessible=true
+    f.game.get=function() error("array inaccessible") end
+    local requests=0
+    f.game.sound=function(path,fn) requests=requests+1;fn({sound=path}) end
+    f.fx.preload();f.fx.preload()
+    check(requests==3 and f.impact(hull) and f.sounds[1].sound=="fx/hull.ogg","an inaccessible CLR array uses the loose clip, loaded once")
+    check(#f.particles==1 and f.particles[1].kind=="hit","loose audio leaves the particle bank intact")
+    f=fixture();f.missing=true
+    local pending={}
+    f.game.sound=function(path,fn) pending[path]=fn end
+    f.fx.preload()
+    check(pending["fx/armor.ogg"] and pending["fx/hull.ogg"] and pending["fx/shield.ogg"],"bank failure requests all three attack clips")
+    pending["fx/hull.ogg"]({sound="alternate"})
+    check(f.impact(hull) and f.sounds[1].sound=="alternate" and not f.particles[1],"audio can play from a loose clip even without the bank")
+    f.fx.reset();pending["fx/shield.ogg"]({sound="stale"})
+    check(not f.impact(shield) and #f.sounds==1,"old preload callbacks cannot leak into the next flight")
     f=fixture();f.begin();f.charge();f.listener(f.target,300,20,90,2,shield,armor)
     check(f.stopped and #f.sounds==2 and #f.particles==3,"impact does not also emit a cancellation vent")
     f=fixture();f.begin();f.e.reset()
@@ -108,5 +151,85 @@ return function(Feedback)
     check(not f.impact(hull),"failed custom sound allows stock impact fallback")
     f.e.reset()
     check(f.ship.DriveMs==0 and f.destroyed[f.source]==1,"failed engine positioning self-cleans only once")
+    -- Use the real runtime, controller, velocity fallback and sound code
+    -- together. Simulate only the C# contact, native clocks and HP receiver.
+    -- MoonSharp 3 corrupts a generic for iterator when a named table
+    -- method is declared inside it. Build each fixture in its own scope.
+    local function simulate(tier,free)
+        local f=fixture(tier)
+        local A=f.A
+        f.model.FreeFlight=free
+        f.ship.transform.right=v(0,1)
+        f.player.collision.id=1
+        f.npc.targetId=2
+        local frame=900
+        local received,ui,restores,handlers={},{},0,{}
+        function A.frame() return frame end
+        function A.active() return true end
+        function A.nativePriority() return true end
+        function A.nativePriorityReady() return true end
+        function A.nativeClearPriority() f.clears=f.clears+1 end
+        function A.nativePrepare() return {} end
+        function A.nativeRestore() restores=restores+1 end
+        function A.nativeRamContact() return f.npc,1 end
+        function A.nativeMass() return 1 end
+        function A.baseHull() return 400 end
+        function A.baseArmor() return 100 end
+        function A.emit(name) ui[#ui+1]=name end
+        function A.damage(actor,request)
+            received[#received+1]={actor=actor,request=request,previousSounds=#f.sounds}
+            if actor==f.player then return shield end
+            return ({shield,armor,hull})[tier]
+        end
+        local oldOff=f.game.off
+        function f.game.patch(_,name,fn) handlers[name]=fn;return name end
+        function f.game.off(h)
+            if type(h)=="string" then handlers[h]=nil;return true end
+            return oldOff(h)
+        end
+        local bridge=require("lib.native").attach(require("lib.adapter").new(f.game),f.game)
+        A.nativePlayerVelocity=bridge.nativePlayerVelocity
+        local conf={enabled=true,massOverrides={},maxNativeTests=16,minMass=.5,maxMass=4,teleportSpeedMps=3000,
+            graceSeconds=.5,minSpeed=10,releaseSeconds=.12,damageMultiplier=10,ramDamageMultiplier=2}
+        local runtime=require("lib.runtime").new(A,conf)
+        runtime.ready=true
+        runtime.feedback=Feedback.new(f.game,A,runtime)
+        f.e=require("lib.ram_equipment").new(f.game,A,runtime)
+        runtime.setGuidedContactClassifier(f.e.isGuidedTarget)
+        f.begin();f.charge()
+        local speed=f.ship.DriveMs
+        check(speed==({360,450,540})[tier],"native drive after calibration")
+        f.ship.SpeedMetersPerSecond=speed
+        f.model.FreeVelocity=v(speed/50)
+        local function contact()
+            runtime.nativeUpdate(function(c)
+                runtime.checkHulls(function(self)
+                    runtime.ram(function() error("bilateral hit fell back to vanilla") end,self,v(-1))
+                end,c,false)
+            end,f.player.collision)
+            runtime.tick(1/60)
+            frame=frame+1
+        end
+        contact();contact()
+        check(#received==2 and received[1].actor==f.npc and received[2].actor==f.player,"one bilateral settlement on sustained contact")
+        check(received[1].request==500 and received[2].request==500,"both requests use the actual flight vector")
+        check(received[1].previousSounds==2 and received[2].previousSounds==2,"no extra effects before either damage call")
+        local cue=f.sounds[3]
+        check(#f.sounds==3 and cue and cue.sound==({"absorb","fury","hit"})[tier],"the real collision reaches one material voice")
+        check(cue.source~=f.source and not f.destroyed[cue.source] and f.stopped,"engine stops while the impact plays")
+        check(f.rules.cancelled==1 and f.rules.cooldown and f.clears==1 and restores==2,"cooldown, priority and both collision scopes restored")
+        check(f.e.statistics.hits==1 and #ui==0 and #f.warnings==0,"one hit, no manual overlay or warnings")
+        if free then
+            check(math.abs(f.model.FreeVelocity.x+math.min(44,speed*.09)/50)<1e-6 and not next(handlers),"measured mass response feeds free flight")
+        else
+            check(f.e.status().phase=="recovery" and handlers.StepMoveSpeed and handlers.StepStrafe,"classic response after the exact same strike")
+        end
+        f.e.reset();runtime.reset(true)
+        check(not next(handlers) and f.destroyed[cue.source]==1,"scene cleanup removes movement and audio")
+    end
+    for tier=1,3 do
+        simulate(tier,false)
+        simulate(tier,true)
+    end
     return checks
 end

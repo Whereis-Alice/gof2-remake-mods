@@ -62,7 +62,7 @@ function M.new(A,config,unused,balance)
         if not finite(dt) or dt<=0 or dt>0.25 or not R.active() then return false end
         player=A.player()
         if not A.playerAllowed(player) or A.id(player.collision)~=A.id(collision) then return false end
-        playerVelocity,playerSpeedKnown=A.nativePlayerVelocity(collision)
+        playerVelocity,playerSpeedKnown=A.nativePlayerVelocity(collision,player)
         active=true; R.statistics.frames=R.statistics.frames+1
         return true
     end
@@ -189,7 +189,8 @@ function M.new(A,config,unused,balance)
             if R.generation~=epoch then break end
             local subscription=hitListeners[i]
             if subscription.active then
-                local ok,err=pcall(subscription.fn,a.target,speed,dp,dn,a.targetId or A.id(a.target),playerReport,enemyReport)
+                local ok,err=pcall(subscription.fn,a.target,speed,dp,dn,a.targetId or A.id(a.target),playerReport,enemyReport,
+                    n,playerSpeedKnown~=false and playerVelocity or nil,detail.lossA)
                 if not ok then A.warn("hit-subscriber",err) end
             end
         end
@@ -302,7 +303,7 @@ function M.new(A,config,unused,balance)
             end
             if not nativeFallbacks then nativeFallbacks={} end
             nativeFallbacks[#nativeFallbacks+1]={original=original,self=self,normal=normal,
-                velocity=A.nativePlayerVelocity(self)}
+                velocity=A.nativePlayerVelocity(self,player)}
             return
         end
         return original(self,normal)

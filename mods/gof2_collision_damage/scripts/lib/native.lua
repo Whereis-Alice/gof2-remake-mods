@@ -93,12 +93,24 @@ function M.attach(A,game)
         local w=(math.log(h.x*2)+math.log(h.y*2)+math.log(h.z*2))/3-math.log(config.referenceSize)
         return math.max(config.minMass,math.min(config.maxMass,math.exp(w)))
     end
-    function A.nativePlayerVelocity(collision)
-        local velocity=vec(A.call(collision,"Velocity"))
-        -- Keep the existing physics fallback, but distinguish a failed
-        -- bridge read from a valid stationary ship in the diagnostic event.
-        if not velocity then return {x=0,y=0,z=0},false end
-        return velocity,true
+    function A.nativePlayerVelocity(collision,actor)
+        local velocity=vec((A.call0 or A.call)(collision,"Velocity"))
+        if velocity then return velocity,true end
+        -- Equivalent to PlayerCollision.Velocity when the private getter
+        -- is unavailable. Never substitute the commanded dash speed.
+        local ship=actor and actor.object or A.field(collision,"ship")
+        local model=A.field(ship,"Model")
+        local free=A.field(model,"FreeFlight")
+        if free==true then
+            local v=vec(A.field(model,"FreeVelocity"))
+            local scale=A.field(ship,"metersPerUnit")
+            if v and finite(scale) and scale>0 then return mul(v,scale*1000),true end
+        elseif free==false then
+            local forward=vec(A.field(A.field(ship,"transform"),"forward"))
+            local speed=A.field(ship,"SpeedMetersPerSecond")
+            if forward and finite(speed) then return mul(forward,speed),true end
+        end
+        return {x=0,y=0,z=0},false
     end
     function A.nativeVelocity(original,collision)
         if replayCollision==collision and replayVelocity then return clr(replayVelocity) end

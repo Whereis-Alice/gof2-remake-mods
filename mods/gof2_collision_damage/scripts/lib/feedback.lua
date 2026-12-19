@@ -14,6 +14,9 @@ end
 function M.new(game,A,R)
     local F={}
     local look,vector
+    local impactSource,impactOwner
+    local files={absorb="shield",fury="armor",hit="hull"}
+    local spare,requested,logged={},{},{}
     local function warn(name,err)
         if A.warn then A.warn("ram-fx-"..name,"冲撞器视听反馈 "..name.."："..tostring(err)) end
     end
@@ -40,7 +43,11 @@ function M.new(game,A,R)
     local function clip(bank,slot)
         local clips=A.field(bank,slot)
         if type(clips)=="table" then return clips[1] end
-        if clips then return game.get(clips,0) end
+        if clips then
+            local ok,item=pcall(game.get,clips,0)
+            if ok then return item end
+            warn("clips-"..slot,item)
+        end
     end
     local function sound(bank,slot,position,volume)
         if gain()<=0 then return true end
@@ -58,6 +65,74 @@ function M.new(game,A,R)
     end
     local function kill(obj)
         if obj then protect("release",game.call,"UnityEngine.Object","Destroy",obj) end
+    end
+    -- A loose audio file is a fallback for game versions where the rite
+    -- bank is still loading or its AudioClip[] does not reach the script.
+    local function requestClip(bank,slot)
+        if requested[slot] or not game.sound or clip(bank,slot) then return end
+        local cache=spare
+        game.sound("fx/"..files[slot]..".ogg",function(item)
+            if cache~=spare then return end
+            if item then cache[slot]=item else warn("clip-"..slot,"备用音频读取失败") end
+        end)
+        requested[slot]=true
+    end
+    function F.preload()
+        if gain()<=0 or not game.sound then return end
+        local bank=protect("bank",load)
+        for slot in pairs(files) do protect("preload-"..slot,requestClip,bank,slot) end
+    end
+    local function discardImpactSource()
+        local old=impactSource
+        impactSource=nil;impactOwner=nil
+        kill(old)
+    end
+    local function playLocal(player,item,level)
+        if impactOwner~=player.object then discardImpactSource() end
+        if not impactSource then
+            impactSource=game.addComponent(player.object,"UnityEngine.AudioSource")
+            if not impactSource then return false end
+            impactOwner=player.object
+            game.setField(impactSource,"playOnAwake",false)
+            game.setField(impactSource,"spatialBlend",0)
+            game.setField(impactSource,"loop",false)
+            game.setField(impactSource,"volume",1)
+            -- A cockpit transient must not lose its voice to nearby guns.
+            -- This is NOT the engine loop: releasing thrust must not stop it.
+            pcall(game.setField,impactSource,"priority",16)
+        end
+        if A.field(impactSource,"isActiveAndEnabled",true)==false then return false end
+        game.call(impactSource,"PlayOneShot",item,level)
+        return true
+    end
+    local function impactSound(player,bank,slot,point,force)
+        if gain()<=0 then return true end
+        local item=clip(bank,slot) or spare[slot]
+        if not item then
+            protect("preload-"..slot,requestClip,bank,slot)
+            item=spare[slot]
+        end
+        if not item then warn("missing-"..slot,"命中声音暂不可用，回退至原生受击音");return false end
+        local master=clamp(A.field("GoF2Remake.Data.Settings","SfxVolume",1),0,1)
+        if master==0 then
+            warn("muted","游戏音效音量为 0，命中音已静音。")
+            return true
+        end
+        local gainAtSource=math.min(1,(0.84+0.16*force)*gain())
+        local level=master*gainAtSource
+        local localSound=game.addComponent and protect("one-shot",playLocal,player,item,level)
+        if not localSound then
+            discardImpactSource()
+            -- PlayAt already multiplies by SfxVolume. Do not apply it twice.
+            if not point then return false end
+            game.call("GoF2Remake.Flight.Sfx","PlayAt",item,point,gainAtSource)
+        end
+        if not logged[slot] and A.log then
+            logged[slot]=true
+            A.log(string.format("冲撞命中音已提交 %s / %s / 音量 %.2f",files[slot],
+                localSound and "座舱独立声道" or "原生空间声道",level))
+        end
+        return true
     end
     local function span(player)
         -- Reuse cached dimensions only. Never build new hull meshes for FX.
@@ -111,6 +186,7 @@ function M.new(game,A,R)
     end
     function F.charge(s)
         if size()<=0 and gain()<=0 then return true end
+        F.preload()
         local bank=protect("bank",load)
         if not bank then return gain()<=0 end
         local tr=s.player.transform
@@ -168,20 +244,26 @@ function M.new(game,A,R)
         if not slot then slot=layer(playerReport);loss=amount(playerReport) end
         if not slot or (gain()<=0 and size()<=0) then return true end
         local bank=protect("bank",load)
-        if not bank then return gain()<=0 end
-        local p=A.position(player)
-        if not p then return gain()<=0 end
-        local scale=protect("span",span,player) or 1
-        -- Ram follows PushOut. Offset the corrected ship position towards
-        -- the contact face, not the centre of a potentially huge target.
-        local reach=protect("contact",surfaceDistance,player,normal) or scale*10
-        local point=vec(p.x+normal.x*reach,p.y+normal.y*reach,p.z+normal.z*reach)
         local force=clamp(0.55*speed/425+0.45*math.sqrt(loss/300),0,1)
-        protect("impact-"..slot,particles,bank,slot,point,player.transform,nil,
-            (0.52+0.76*force)*math.sqrt(scale))
-        return protect("impact-audio-"..slot,sound,bank,slot,point,0.52+0.40*force)
+        local point=A.field(player.transform,"position")
+        -- Audio remains independent of the collision face and particles.
+        local played=protect("impact-audio-"..slot,impactSound,player,bank,slot,point,force)
+        if bank and size()>0 then
+            protect("impact-"..slot,function()
+                local p=A.position(player)
+                if not p then return end
+                local scale=protect("span",span,player) or 1
+                local reach=protect("contact",surfaceDistance,player,normal) or scale*10
+                local at=vec(p.x+normal.x*reach,p.y+normal.y*reach,p.z+normal.z*reach)
+                particles(bank,slot,at,player.transform,nil,(0.52+0.76*force)*math.sqrt(scale))
+            end)
+        end
+        return played
     end
-    function F.reset() look=nil end
+    function F.reset()
+        discardImpactSource()
+        look=nil;spare={};requested={};logged={}
+    end
     return F
 end
 return M

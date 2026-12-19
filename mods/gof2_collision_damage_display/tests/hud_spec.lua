@@ -49,8 +49,8 @@ return function(diagnostics, mainSource)
     local values = {100,1,1,1000,1000,50,50,10,500,1.5,10,0.5,2,
         632.45553203368,632.45553203368,632.45553203368,632.45553203368,false,
         632,0,0,400,200,32,
-        600,700,200,300,900,1000,150,
-        500,600,250,350,850,1000,50}
+        600,700,200,300,600,700,150,
+        500,600,250,350,600,650,50}
     handlers["gof2_collision_damage:manual_hit_v1"](table.unpack(values))
     check(#labels==0 and #panels==0,"an event before HUD creation waits without losing the result")
     hud={root=root()}
@@ -66,6 +66,8 @@ return function(diagnostics, mainSource)
         "configuration label shows captured health pools and flight speed")
     check(details.text:find("基础伤害 B",1,true)~=nil,
         "the full formula sits below the easy-to-read totals")
+    check(details.text:find("玩家 700 + 300 = 1000",1,true) and details.text:find("公式复核  通过",1,true),
+        "consistent pre-impact maxima are checked on the mounted HUD")
     check(styles[details].whiteSpace=="normal" and styles[element].maxWidth=="90%",
         "long formulas wrap within the viewport")
     check(element.pickingMode==1 and summary.pickingMode==1 and config.pickingMode==1 and details.pickingMode==1,
@@ -91,8 +93,14 @@ return function(diagnostics, mainSource)
     check(element.parent==hud.root and styles[element]~=nil,
         "failed style setup is retried after a HUD rebuild")
 
+    values[30]=820
     handlers["gof2_collision_damage:manual_hit_v1"](table.unpack(values))
-    check(#panels==1,"another impact replaces the result without duplicate panels")
+    check(#panels==1 and details.text:find("未通过",1,true) and details.text:find("实际代入 1000",1,true),
+        "a later inconsistent hit replaces a previous pass in the same panel")
+    values[30]=700
+    handlers["gof2_collision_damage:manual_hit_v1"](table.unpack(values))
+    check(details.text:find("公式复核  通过",1,true) and not details.text:find("实际代入",1,true),
+        "the next matching event clears the previous warning")
     handlers.update(0)
     check(element.parent==hud.root,"pausing freezes the result timeout")
     handlers.update(10)

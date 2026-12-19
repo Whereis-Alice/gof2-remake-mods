@@ -105,6 +105,21 @@ local function close(a,b)
     return math.abs(a-b) <= 1e-7 * math.max(1, math.abs(b))
 end
 
+-- Check the inputs independently. An internally consistent damage request
+-- can still be wrong if it used the ship definition instead of live maxima.
+local function durability(name,config,used)
+    if not finite(config.maxHull) or config.maxHull<=0
+        or not finite(config.maxArmor) or config.maxArmor<0 then
+        return string.format("%s上限未读取（代入 %.0f）",name,used),nil
+    end
+    local expected=config.maxHull+config.maxArmor
+    local expression=string.format("%s %.0f + %.0f = %.0f",name,config.maxHull,config.maxArmor,expected)
+    if expected~=used then
+        return expression..string.format("（实际代入 %.0f）",used),false
+    end
+    return expression,true
+end
+
 function M.format(values)
     local d = M.calculate(values)
     local p, e = d.player, d.enemy
@@ -113,6 +128,25 @@ function M.format(values)
     local validation = close(playerActual,d.playerSubmitted) and close(enemyActual,d.enemySubmitted)
         and close(p.expectedDelta,d.playerDv) and close(e.expectedDelta,d.enemyDv)
         and close(p.requested,d.playerFormulaRequest) and close(e.requested,d.enemyFormulaRequest)
+    local playerH,playerOk=durability("玩家",d.playerConfig,d.playerH)
+    local enemyH,enemyOk=durability("敌舰",d.enemyConfig,d.enemyH)
+    local verdict
+    if playerOk==false or enemyOk==false then
+        local affected=playerOk==false and (enemyOk==false and "双方" or "玩家") or "敌舰"
+        validation=false
+        verdict="未通过，"..affected.."代入的耐久与撞前上限不符"
+    elseif not validation then
+        verdict="未通过，速度损失、请求或提交值有差异"
+    elseif not playerOk or not enemyOk then
+        validation=nil
+        verdict="不完整，缺少船体或装甲上限"
+    elseif not finite(d.playerConfig.speed) or d.playerConfig.speed<0
+        or not finite(d.enemyConfig.speed) or d.enemyConfig.speed<0 then
+        validation=nil
+        verdict="不完整，缺少撞前速度"
+    else
+        verdict="通过"
+    end
     local protection = d.playerProtected and "；玩家处于原生保护期" or ""
     local text = table.concat({
         "手动撞击伤害计算",
@@ -120,7 +154,7 @@ function M.format(values)
         string.format("体型权重：玩家 mP = %.2f，敌舰 mE = %.2f", d.playerMass, d.enemyMass),
         string.format("玩家 ΔvP = v×mE/(mP+mE) = %.2f m/s", d.playerDv),
         string.format("敌舰 ΔvE = v×mP/(mP+mE) = %.2f m/s", d.enemyDv),
-        string.format("有效耐久 H = 最大船体＋最大装甲：玩家 %.0f，敌舰 %.0f", d.playerH, d.enemyH),
+        "耐久 H（船体上限＋装甲上限）  "..playerH.." / "..enemyH,
         string.format("基础伤害 B = min(H×%.2f, H×%.2f×(Δv/%.0f)^%.2f)", d.capFraction, d.multiplier, d.divisor, d.exponent),
         string.format("v或单侧Δv未达阈值则B=0；本次B：玩家 %.1f / 敌舰 %.1f", p.base, e.base),
         string.format("最终请求 D = min(H, B×%.2f)：玩家 %.1f / 敌舰 %.1f", d.finalMultiplier, p.requested, e.requested),
@@ -128,7 +162,7 @@ function M.format(values)
         "单侧请求低于1时不调用伤害接口，实际提交为0。",
         string.format("玩家实损：盾 %s / 甲 %s / 船体 %s", cleanLoss(d.playerLoss.shield), cleanLoss(d.playerLoss.armor), cleanLoss(d.playerLoss.hull)),
         string.format("敌舰实损：盾 %s / 甲 %s / 船体 %s", cleanLoss(d.enemyLoss.shield), cleanLoss(d.enemyLoss.armor), cleanLoss(d.enemyLoss.hull)),
-        validation and "公式复核：通过" or "公式复核：出现差异，请保留截图并检查模组版本",
+        "公式复核  "..verdict,
         "护盾不进入伤害公式；原生血池按护盾→装甲→船体吸收。",
     }, "\n")
     return text, d, validation

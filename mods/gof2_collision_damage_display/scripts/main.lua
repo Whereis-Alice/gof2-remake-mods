@@ -1,4 +1,4 @@
--- GoF2 Re 撞击伤害计算显示 1.0.3.
+-- GoF2 Re 撞击伤害计算显示 1.0.4.
 local diagnostics = require("lib.diagnostics")
 local eventName = "gof2_collision_damage:manual_hit_v1"
 local panel, summaryLabel, configLabel, detailLabel, mountedRoot, pendingSummary, pendingConfig, pendingDetails

@@ -8,7 +8,7 @@ return function(Runtime,geometry,balance,mainSource)
   local f={frame=1,dt=0.1,mode="none",scene="Space",damage={},events={},originals=0,prepares=0,restores=0,physics=0,match=true,logs={}}
   f.player={id=1,object={},collision={},target={},kind="player",alive=true,allowed=true,baseHull=1000,baseArmor=0,velocity=v(100)}
   f.enemy={id=2,object={},target={},spec={ship=42},kind="npc",alive=true,hostile=true,baseHull=1000,baseArmor=0,velocity=v()}
-  local c={enabled=true,minSpeed=10,damageDivisor=500,exponent=1.5,damageMultiplier=10,ramDamageMultiplier=2,
+  local c={enabled=true,minSpeed=10,damageDivisor=500,exponent=1.5,damageMultiplier=1,ramDamageMultiplier=2,
    maxDamageFraction=0.5,minMass=0.5,maxMass=4,referenceSize=20,
    graceSeconds=0.5,releaseSeconds=0.12,teleportSpeedMps=3000,maxSweepMeters=300,separationSkinMeters=0.02,
    maxNativeTests=16,maxCandidates=4,massOverrides={},debug=false,refreshSeconds=0.25,contactSkinMeters=0.12}
@@ -96,8 +96,8 @@ return function(Runtime,geometry,balance,mainSource)
  end
  local f=fixture();f.next(true)
  local dp,dn=balance.calculate(100,1,1,1000,1000,f.config)
- near(dp,316.22776601684,"native speed-loss curve with player tuning multiplier")
- near(dn,316.22776601684,"native speed-loss curve before shared combat multiplier")
+ near(dp,31.622776601684,"native speed-loss curve with player tuning multiplier")
+ near(dn,31.622776601684,"native speed-loss curve before shared combat multiplier")
  check(#f.damage==2,"native hull contact damages both ships")
  near(f.damage[1].amount,dn*2,"enemy receives shared ram multiplier");near(f.damage[2].amount,dp*2,"player receives the same ram multiplier")
  check(#f.events==1 and f.events[1].name=="gof2_collision_damage:manual_hit_v1","manual contact emits one scalar diagnostic event")
@@ -105,12 +105,35 @@ return function(Runtime,geometry,balance,mainSource)
  near(event[1],100,"diagnostic captures the contact normal speed")
  near(event[6],50,"diagnostic includes player velocity loss")
  near(event[7],50,"diagnostic includes enemy velocity loss")
+ near(event[11],1,"manual diagnostic reports the new base multiplier")
+ near(event[13],2,"manual diagnostic retains the common final multiplier")
  near(event[14],dn*2,"diagnostic formula request matches the damage call")
  near(event[16],dn*2,"diagnostic reports the player submitted amount")
  near(event[17],dn*2,"diagnostic reports the enemy submitted amount")
  check(event.n==38,"extended diagnostic event preserves 24 fields and appends two seven-value configurations")
  near(event[31],100,"player flight speed is included separately from normal closing speed")
  near(event[38],0,"stationary enemy flight speed is reported as zero")
+ -- Same measured closure for a manual or guided contact. Ship weights
+ -- are a controlled input, not inferred from the HP in the screenshot.
+ for _,guided in ipairs({false,true}) do
+  local case=fixture()
+  case.player.velocity=v(360,12);case.enemy.velocity=v(28,65)
+  case.player.baseHull=327;case.player.baseArmor=160;case.enemy.baseHull=520
+  case.player.pools={shield=123,maxShield=280,armor=44,maxArmor=160,hull=327,maxHull=327}
+  case.enemy.pools={shield=0,maxShield=0,armor=0,maxArmor=0,hull=520,maxHull=520}
+  case.runtime.setGuidedContactClassifier(function() return guided end)
+  case.next(true);case.next(true)
+  check(#case.damage==2 and case.graceCalls==1,"one settlement for the 332 m/s contact")
+  near(case.damage[1].amount,198.94840644951,"target request at 332 m/s")
+  near(case.damage[2].amount,186.32283450175,"pilot request at 332 m/s excluding shield")
+  check(#case.events==(guided and 0 or 1),"only the manual version sends a diagnostic")
+ end
+ f=fixture();f.player.velocity=v(10);f.player.baseHull=487;f.enemy.baseHull=520
+ f.next(true)
+ check(#f.damage==1 and f.damage[1].actor==f.enemy,"a sub-point request is suppressed independently per ship")
+ near(f.events[1].args[14],.974,"formula request survives the submission floor")
+ near(f.events[1].args[16],0,"player request below one point never reaches native damage")
+ near(f.events[1].args[17],1.04,"enemy request above one point reaches native damage")
  f=fixture();f.player.velocity=v(30,40);f.enemy.velocity=v(0,0,12)
  f.player.pools={shield=40,maxShield=100,armor=80,maxArmor=200,hull=300,maxHull=400}
  f.enemy.pools={shield=50,maxShield=150,armor=90,maxArmor=250,hull=350,maxHull=500}
@@ -152,17 +175,17 @@ return function(Runtime,geometry,balance,mainSource)
   near(data[1],49.3,"only the closing component contributes on an oblique contact")
   near(data[31],0,"a genuine zero speed is preserved")
   near(data[38],100,"full enemy speed is distinct from its closing component")
-  near(case.damage[2].amount,138.86221222803212,"player submission uses live maxima")
-  near(case.damage[1].amount,82.58826030736134,"enemy submission is unchanged")
+  near(case.damage[2].amount,13.886221222803212,"player submission uses live maxima")
+  near(case.damage[1].amount,8.258826030736134,"enemy submission uses the new multiplier")
   case=scene()
   case.runtime.setGuidedContactClassifier(function() return true end)
   case.next(true)
   check(#case.events==0,"guided contact does not enter the manual diagnostic HUD")
-  near(case.damage[2].amount,138.86221222803212,"guided and manual collisions use the same live maxima")
+  near(case.damage[2].amount,13.886221222803212,"guided and manual collisions use the same live maxima")
   case=scene()
   case.adapter.collisionSnapshot=function() error("snapshot failed") end
   case.next(true)
-  near(case.damage[2].amount,138.86221222803212,"fallback uses live maxima after a diagnostic failure")
+  near(case.damage[2].amount,13.886221222803212,"fallback uses live maxima after a diagnostic failure")
   check(case.events[1].args[30]==-1,"failed snapshot remains explicitly unavailable")
   case=scene()
   case.adapter.nativePlayerVelocity=function() return v(),false end
@@ -226,8 +249,8 @@ return function(Runtime,geometry,balance,mainSource)
    end,self,false)
   end,f.player.collision)
   check(nativeLoss==0 and #f.damage==2,"unclassified and classified contacts cannot double player damage: "..order)
-  near(f.damage[1].amount,632.45553203368,"enemy receives shared multiplier after its own native curve: "..order)
-  near(f.damage[2].amount,632.45553203368,"player receives shared multiplier after its own native curve: "..order)
+  near(f.damage[1].amount,63.245553203368,"enemy receives shared multiplier after its own native curve: "..order)
+  near(f.damage[2].amount,63.245553203368,"player receives shared multiplier after its own native curve: "..order)
  end
  f=fixture();local nativeOrder={}
  f.match=false
@@ -245,11 +268,11 @@ return function(Runtime,geometry,balance,mainSource)
  end,f.player.collision)
  check(#nativeOrder==2 and nativeOrder[1]==1 and nativeOrder[2]==-1,"environment-only native fallbacks preserve order and normals")
  f=fixture();f.enemy.baseHull=200;f.next(true)
- near(f.damage[1].amount,126.49110640674,"enemy multiplier applies after its own 200-point durability baseline")
- near(f.damage[2].amount,632.45553203368,"player damage uses shared multiplier and its own durability baseline")
+ near(f.damage[1].amount,12.649110640674,"enemy multiplier applies after its own 200-point durability baseline")
+ near(f.damage[2].amount,63.245553203368,"player damage uses shared multiplier and its own durability baseline")
  f=fixture();f.player.baseArmor=500;f.enemy.baseArmor=100;f.next(true)
- near(f.damage[1].amount,695.70108523704,"NPC maximum armor contributes to its damage durability baseline")
- near(f.damage[2].amount,948.68329805052,"player maximum armor contributes to its damage durability baseline")
+ near(f.damage[1].amount,69.570108523704,"NPC maximum armor contributes to its damage durability baseline")
+ near(f.damage[2].amount,94.868329805052,"player maximum armor contributes to its damage durability baseline")
  f=fixture();f.player.collision.graceLeft=0.3;f.next(true)
  check(#f.damage==1 and f.damage[1].actor==f.enemy,"recent native collision grace blocks extra mod player damage while enemy still takes its hit")
  f=fixture();f.runtime.nativeUpdate(function(self)
@@ -442,6 +465,8 @@ return function(Runtime,geometry,balance,mainSource)
   local loaded,err=pcall(assert(load(mainSource,"@scripts/main.lua")))
   for _,name in ipairs(names) do package.loaded[name],package.preload[name]=saved[name][1],saved[name][2] end
   check(loaded,"actual main initializes: "..tostring(err))
+  check(f.mainRuntime.config.damageMultiplier==1 and f.mainRuntime.config.ramDamageMultiplier==2,
+   "main uses rebalanced defaults without a saved override")
   local preloadCalls=0
   local fx=f.mainRuntime.feedback
   local preload=fx.preload
@@ -487,6 +512,11 @@ return function(Runtime,geometry,balance,mainSource)
   check(commands.gof2collision~=nil,"diagnostics remain registered")
   commands.gof2collision("cap 0.25");near(game.config.maxDamageFraction,0.25,"valid cap persists")
   commands.gof2collision("cap 0.75");near(game.config.maxDamageFraction,0.25,"invalid cap is rejected")
+  game.config.damageMultiplier=4;commands.gof2collision("on")
+  near(f.mainRuntime.config.damageMultiplier,4,"explicit custom tuning remains supported")
+  commands.gof2collision("reset")
+  near(f.mainRuntime.config.damageMultiplier,1,"reset restores the new base multiplier")
+  near(f.mainRuntime.config.ramDamageMultiplier,2,"reset preserves the shared final multiplier")
   f.mainRuntime.reset(true);f.mainRuntime.ready=true;f.frame=102;f.grace=0;f.damage={};f.graceCalls=0
   f.onDamage=function() error("synchronous damage handler failure") end
   local nativeRamCalls,nativePlayerDamage=0,0

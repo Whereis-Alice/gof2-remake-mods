@@ -190,7 +190,7 @@ return function(Feedback)
         local bridge=require("lib.native").attach(require("lib.adapter").new(f.game),f.game)
         A.nativePlayerVelocity=bridge.nativePlayerVelocity
         local conf={enabled=true,massOverrides={},maxNativeTests=16,minMass=.5,maxMass=4,teleportSpeedMps=3000,
-            graceSeconds=.5,minSpeed=10,releaseSeconds=.12,damageMultiplier=10,ramDamageMultiplier=2}
+            graceSeconds=.5,minSpeed=10,releaseSeconds=.12,damageMultiplier=1,ramDamageMultiplier=2}
         local runtime=require("lib.runtime").new(A,conf)
         runtime.ready=true
         runtime.feedback=Feedback.new(f.game,A,runtime)
@@ -212,7 +212,9 @@ return function(Feedback)
         end
         contact();contact()
         check(#received==2 and received[1].actor==f.npc and received[2].actor==f.player,"one bilateral settlement on sustained contact")
-        check(received[1].request==500 and received[2].request==500,"both requests use the actual flight vector")
+        local expected=({216,301.869176962472,396.817338330875})[tier]
+        check(math.abs(received[1].request-expected)<1e-7 and math.abs(received[2].request-expected)<1e-7,
+            "each tier uses the actual flight vector and the same new curve on both ships")
         check(received[1].previousSounds==2 and received[2].previousSounds==2,"no extra effects before either damage call")
         local cue=f.sounds[3]
         check(#f.sounds==3 and cue and cue.sound==({"absorb","fury","hit"})[tier],"the real collision reaches one material voice")

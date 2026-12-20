@@ -1,7 +1,7 @@
 {
   "id": "gof2_collision_damage",
   "name": "GoF2 Re 冲撞作战系统",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "author": "狐狸",
   "preview": "preview.png",
   "credits": "封面采用 GoF2 Remake 原版舰船网格与贴图，由本模组离线渲染。设备图标、粒子贴图与七段合成声音为本模组原创。",

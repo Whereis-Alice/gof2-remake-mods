@@ -27,7 +27,7 @@ function M.sanitizeConfig(config)
         minSpeed = setting(config, "minSpeed", 10, 5, 50),
         damageDivisor = setting(config, "damageDivisor", 500, 250, 1000),
         exponent = setting(config, "exponent", 1.5, 1, 2),
-        damageMultiplier = setting(config, "damageMultiplier", 10.0, 1, 20),
+        damageMultiplier = setting(config, "damageMultiplier", 1.0, 1, 20),
         -- This shared ram lethality factor applies to both ships equally.
         ramDamageMultiplier = setting(config, "ramDamageMultiplier", 2.0, 1, 4),
         maxDamageFraction = setting(config, "maxDamageFraction", 0.5, 0.01, 0.5),

@@ -26,7 +26,7 @@ def main() -> None:
     manifest = json.loads((root / "mod.json").read_text(encoding="utf-8-sig"))
     assert manifest["id"] == "gof2_collision_damage"
     assert manifest["name"] == "GoF2 Re 冲撞作战系统"
-    assert manifest["version"] == "2.1.0"
+    assert manifest["version"] == "2.1.1"
     assert manifest["version"] in (root/"scripts/main.lua").read_text(encoding="utf-8-sig")
     assert f'{manifest["name"]} {manifest["version"]}.zip' in (root/"README.md").read_text(encoding="utf-8-sig")
     preview = (root / manifest["preview"]).read_bytes()
@@ -88,9 +88,9 @@ def main() -> None:
         assert f"{speed}米/秒" in item["description"]["zh"]
         assert f"{speed} m/s" in item["description"]["en"]
     defaults = json.loads((root / "data/settings.json").read_text(encoding="utf-8-sig"))
-    assert defaults["maxDamageFraction"] <= 0.5
+    assert defaults["maxDamageFraction"] == 0.5
     assert defaults["damageDivisor"] == 500 and defaults["exponent"] == 1.5
-    assert defaults["damageMultiplier"] == 10.0
+    assert defaults["damageMultiplier"] == 1.0
     assert defaults["ramDamageMultiplier"] == 2.0
     assert defaults["soundVolume"] == defaults["effectScale"] == 1
     lua = LuaRuntime(unpack_returned_tuples=True)
@@ -101,6 +101,17 @@ def main() -> None:
         source = (root / f"scripts/lib/{name}.lua").read_text(encoding="utf-8-sig")
         loaded[f"lib.{name}"] = lua.execute(source, name=f"lib.{name}")
     loaded["tests.equipment_fixture"] = lua.execute((root/"tests/equipment_fixture.lua").read_text(encoding="utf8"), name="fixture")
+    balance = loaded["lib.balance"]
+    fallback = balance.sanitizeConfig(None)
+    for key, value in fallback.items():
+        assert defaults[key] == value, f"packaged and fallback balance disagree on {key}"
+    config = lua.table_from(defaults, recursive=True)
+    for speed in (50, 100, 200, 240, 279, 332, 360, 450, 540, 630):
+        request = balance.calculateDetailed(speed, 1, 1, 487, 520, config)
+        fraction = min(1, 2*(speed/1000)**1.5)
+        assert abs(request.requestedA - 487*fraction) < 1e-8
+        assert abs(request.requestedB - 520*fraction) < 1e-8
+        print(f"Equal weights, {speed:3d} m/s: {fraction:5.1%} -> pilot {request.requestedA:.2f}/487, target {request.requestedB:.2f}/520")
     for i, item in enumerate(items, 1):
         spec = loaded["lib.ram_equipment"].specs[i]
         assert spec.key == manifest["id"]+":"+item["id"]

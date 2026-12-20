@@ -9,31 +9,32 @@ return function(balance)
     end
     for _,speed in ipairs({-100,0,9.999,math.huge,-math.huge}) do zero(speed,"no closing impact") end
     zero(0/0,"NaN speed");zero(nil,"missing speed");zero("100","nonnumeric speed")
-    for _,row in ipairs({{10,10},{38,74.075637020548},{57,136.085634803972},
-        {90,270},{100,316.22776601684},{200,500},{400,500}}) do
+    for _,row in ipairs({{10,1},{38,7.4075637020548},{57,13.6085634803972},
+        {90,27},{100,31.622776601684},{200,89.442719099992},{400,252.98221281347},
+        {629,498.85688228188},{630,500}}) do
         local a,b=balance.calculate(row[1],1,1,1000,1000)
         near(a,row[2],"native-derived nonlinear speed curve A "..row[1])
         near(b,row[2],"equal mass and durability have equal physical loss "..row[1])
     end
     local a,b=balance.calculate(90,4,1,4000,1000)
-    near(a,4000*10*(18/500)^1.5,"heavy ship uses its own small velocity change")
-    near(b,500,"light ship reaches its own durability cap")
+    near(a,4000*(18/500)^1.5,"heavy ship uses its own small velocity change")
+    near(b,1000*(72/500)^1.5,"light ship absorbs the larger velocity change")
     check(a/4000<b/1000,"lighter ship loses a larger durability fraction")
     local detail=balance.calculateDetailed(90,4,1,4000,1000)
     near(detail.lossA,18,"diagnostics expose the heavy side's normal velocity loss")
     near(detail.lossB,72,"diagnostics expose the light side's normal velocity loss")
     near(detail.requestedA,a*2,"detailed request matches the live shared multiplier")
-    near(detail.requestedB,b*2,"detailed request retains the existing per-ship durability cap")
+    near(detail.requestedB,b*2,"detailed request uses the same final multiplier for the light ship")
     local x,y=balance.calculate(90,1,4,1000,4000)
     near(x,b,"swapping ships swaps lighter damage");near(y,a,"swapping ships swaps heavy damage")
     a,b=balance.calculate(90,1,1,1000,3000)
-    near(a,270,"own 1000 durability baseline")
-    near(b,810,"own hull plus armor changes damage scale independently")
+    near(a,27,"own 1000 durability baseline")
+    near(b,81,"own hull plus armor changes damage scale independently")
     a,b=balance.calculate(10,4,1,4000,1000)
     near(a,0,"native 5 m/s individual speed-loss floor protects heavy side")
     check(b>0,"light side still crosses individual speed-loss threshold")
     a,b=balance.calculate(100,nil,"unknown",1000,1000)
-    near(a,316.22776601684,"unknown weights use one")
+    near(a,31.622776601684,"unknown weights use one")
     near(b,a,"unknown weights preserve symmetry")
     for _,health in ipairs({0,-1,math.huge}) do
         a,b=balance.calculate(100,1,1,health,1000)
@@ -52,10 +53,53 @@ return function(balance)
     near(c.minSpeed,5,"minimum closing threshold bounded")
     near(c.damageDivisor,250,"invalid divisor bounded")
     near(c.exponent,1.5,"nonlinear native exponent default")
-    near(c.damageMultiplier,10,"finite multiplier default")
+    near(c.damageMultiplier,1,"invalid tuning falls back to the rebalanced curve")
     near(c.ramDamageMultiplier,4,"shared ram tuning bounded")
     near(c.maxDamageFraction,0.5,"own durability cap default")
     near(c.referenceSize,5,"reference size bounded");near(c.minMass,0.5,"minimum weight bounded");near(c.maxMass,4,"maximum weight bounded")
+    -- Reproduce the three logged speeds. The log did not provide weights,
+    -- so use equal weights first, then test the allowed mass range below.
+    local previous=0
+    for _,row in ipairs({
+        {240,114.51854445460,122.27852795974},
+        {279,143.53746164665,153.26381941737},
+        {332,186.32283450175,198.94840644951},
+        {360,210.384,224.64},
+        {450,294.02057836145,313.94394404097},
+        {540,386.50008753427,412.69003186411},
+    }) do
+        local speed=row[1]
+        local old=balance.calculateDetailed(speed,1,1,487,520,{damageMultiplier=10})
+        local d=balance.calculateDetailed(speed,1,1,487,520)
+        check(old.requestedA==487 and old.requestedB==520,"former cap for equal weights at "..speed)
+        near(d.requestedA,row[2],"pilot request at "..speed)
+        near(d.requestedB,row[3],"enemy request at "..speed)
+        check(d.requestedA>previous and d.requestedA<487 and d.requestedB<520,"distinct uncapped impacts at "..speed)
+        previous=d.requestedA
+    end
+    local capSpeed=1000*0.5^(2/3)
+    local below=balance.calculateDetailed(capSpeed-.001,1,1,487,520)
+    local above=balance.calculateDetailed(capSpeed+.001,1,1,487,520)
+    check(below.requestedA<487 and below.requestedB<520,"just below equal-weight cap")
+    check(above.requestedA==487 and above.requestedB==520,"both sides still cap at extreme speed")
+    for _,mass in ipairs({.5,1,1.97,2.91,4}) do
+        for _,other in ipairs({.5,1,1.97,2.91,4}) do
+            local lastA,lastB=0,0
+            for _,speed in ipairs({5,10,50,100,240,279,332,360,450,540,630,900,1200}) do
+                local d=balance.calculateDetailed(speed,mass,other,487,520)
+                local reversed=balance.calculateDetailed(speed,other,mass,520,487)
+                near(d.requestedA,reversed.requestedB,"pilot and enemy use the same curve")
+                near(d.requestedB,reversed.requestedA,"role reversal preserves both requests")
+                near(d.lossA+d.lossB,speed,"normal speed losses sum to closure")
+                check(d.requestedA>=lastA and d.requestedB>=lastB,"monotonic requests by speed")
+                check(d.requestedA<=487 and d.requestedB<=520,"no request exceeds its own structural durability")
+                if speed<=332 then
+                    check(d.requestedA<487 and d.requestedB<520,"no full-durability request up to 332 m/s")
+                end
+                lastA=d.requestedA;lastB=d.requestedB
+            end
+        end
+    end
     local original={minSpeed=20};c=balance.sanitizeConfig(original);c.minSpeed=30
     near(original.minSpeed,20,"configuration remains immutable")
     a,b=balance.calculate(19,1,1,1000,1000,original)

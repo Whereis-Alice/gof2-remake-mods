@@ -3,7 +3,7 @@
   "minSpeed": 10,
   "damageDivisor": 500,
   "exponent": 1.5,
-  "damageMultiplier": 10.0,
+  "damageMultiplier": 1.0,
   "ramDamageMultiplier": 2.0,
   "maxDamageFraction": 0.5,
   "referenceSize": 20,
